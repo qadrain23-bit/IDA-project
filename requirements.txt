@@ -1,0 +1,7 @@
+# Extra packages installed on top of the apache/airflow image.
+# pandas, numpy, requests and psycopg2 already ship with the image, so they are not
+# reinstalled here (re-pinning them caused pip dependency conflicts).
+duckdb>=1.1,<3
+fastapi>=0.110,<1
+uvicorn>=0.29
+watchdog>=4.0
