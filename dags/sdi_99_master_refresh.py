@@ -1,6 +1,6 @@
 """MASTER DAG - one full refresh of the SDI mart, end to end.
 
-generate data -> batch ingestion -> stream ingestion -> transform -> query layer
+generate data -> batch ingestion -> stream ingestion -> transform -> query layer -> BI publish
 
 Trigger it with {"refresh_id": 0} for the initial historical load, then
 {"refresh_id": 1} and {"refresh_id": 2} for the two refreshes (Jan and Feb 2026).
@@ -13,7 +13,7 @@ from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 from sdi_common import DEFAULT_ARGS, START, TAGS
 
 STEPS = ["sdi_00_generate_data", "sdi_01_batch_ingestion", "sdi_02_stream_ingestion",
-         "sdi_03_transform_mart", "sdi_04_query_layer"]
+         "sdi_03_transform_mart", "sdi_04_query_layer", "sdi_05_publish_bi"]
 
 
 @dag(dag_id="sdi_99_master_refresh", start_date=START, schedule=None, catchup=False,
