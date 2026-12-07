@@ -1,6 +1,6 @@
 # Pharma Cold Chain DWH + BI Pipeline — Phase 1: Sales & Demand Intelligence (SDI)
 
-Intelligent Data Architectures, Fall 2026 · Milestone 1 (pipeline up to the query layer)
+Intelligent Data Architectures, Fall 2026 · Milestone 1 (pipeline up to the query layer) + Milestone 2 (BI layer and refreshing)
 
 An automated data-engineering pipeline, run by **Apache Airflow**, that:
 
@@ -9,7 +9,8 @@ An automated data-engineering pipeline, run by **Apache Airflow**, that:
 3. **validates and stores** it in a **Postgres** staging area (ODS)
 4. **transforms** it into a **DuckDB star schema** (SCD Type 2, junk and role-playing dimensions, two fact types)
 5. **optimizes and benchmarks** the analytical queries (summary tables, indexes, partitions)
-6. records **monitoring metrics** for every step, shown on **4 Grafana dashboards**
+6. records **monitoring metrics** for every step, shown on **4 Grafana monitoring dashboards**
+7. **publishes BI tables** after every refresh and shows them on **3 Grafana BI dashboards** (Milestone 2)
 
 New data is always **added** to the warehouse. History is never wiped.
 
@@ -24,18 +25,23 @@ flowchart LR
     PG -->|incremental, watermark| T[Transform DAG 03<br/>SCD2, junk dims, facts]
     T --> D[(DuckDB SDI mart<br/>star schema + summary tables<br/>+ parquet partitions)]
     D --> Q[Query layer DAG 04<br/>benchmark base vs optimized]
+    Q --> BIP[BI publish DAG 05<br/>freshness check]
+    BIP --> BI[(Postgres bi schema)]
+    BI --> GB[Grafana BI dashboards:<br/>channels, hospital demand, movers]
     B & API & T & Q -->|metrics| OPS[(Postgres ops schema)]
-    OPS --> GF[Grafana: batch, stream,<br/>storage, query dashboards]
+    OPS --> GF[Grafana monitoring: batch, stream,<br/>storage, query dashboards]
 ```
 
 ## What is in the repo
 
 | Path | What it is |
 |---|---|
-| `dags/` | 6 Airflow DAGs: `sdi_00_generate_data`, `sdi_01_batch_ingestion`, `sdi_02_stream_ingestion`, `sdi_03_transform_mart`, `sdi_04_query_layer`, plus `sdi_99_master_refresh`, which runs them in order |
+| `dags/` | 7 Airflow DAGs: `sdi_00_generate_data`, `sdi_01_batch_ingestion`, `sdi_02_stream_ingestion`, `sdi_03_transform_mart`, `sdi_04_query_layer`, `sdi_05_publish_bi`, plus `sdi_99_master_refresh`, which runs them in order |
 | `src/pipeline/` | All pipeline logic as a Python package (the DAGs only call it) |
-| `src/pipeline/sql/` | DDL: ops (monitoring) schema, staging schema, star schema, summary tables |
-| `grafana/` | Datasource + 4 dashboards, provisioned automatically (`build_dashboards.py` builds the JSON) |
+| `src/pipeline/sql/` | DDL: ops (monitoring) schema, staging schema, star schema, summary tables, bi (BI serving) schema |
+| `grafana/` | Datasource + 4 monitoring dashboards (`dashboards/monitoring`) + 3 BI dashboards (`dashboards/bi`), provisioned automatically (`build_dashboards.py`, `build_bi_dashboards.py` build the JSON) |
+| `docs/Milestone2_BI_Report.pdf` | Milestone 2 report: the BI layer, each BI dashboard and the story it tells, what changes per refresh, assumptions |
+| `docs/dashboards/bi_0*.png` | Previews of the 3 BI dashboards, drawn from the same SQL Grafana runs |
 | `docs/Data_Generation_Report.pdf` | 2-page report: data generation logic and statistics |
 | `docs/Phase1_SDI_Data_Mart.xlsx` | Phase 1 Excel file: bus matrix, data dictionary, source-to-target mapping, validation rules, refresh log, KPI results, query performance |
 | `docs/laptop_run_results.json` | All monitoring figures from the real laptop run (used by the PDF and Excel) |
@@ -53,13 +59,15 @@ flowchart LR
    docker compose up -d --build
    ```
    - Airflow: http://localhost:8080 (admin / admin)
-   - Grafana: http://localhost:3000 (admin / admin), folder "Pharma SDI - Phase 1"
+   - Grafana: http://localhost:3000 (admin / admin). Folders "Pharma SDI - BI Dashboards" (Milestone 2) and "Pharma SDI - Phase 1" (monitoring)
    - Ingestion API docs: http://localhost:8000/docs
 3. **Initial load.** In Airflow, trigger **`sdi_99_master_refresh`** with config `{"refresh_id": 0}`. This loads the full 2023–2025 history (about 2–3 minutes).
 4. **Refresh 1.** Trigger it again with `{"refresh_id": 1}`. This generates January 2026, streams the new sales, and updates the mart and the dashboards.
 5. **Refresh 2.** Trigger it again with `{"refresh_id": 2}` (February 2026).
 
-Keep the Grafana dashboards open during steps 4–5. They auto-refresh every 10 s, so you can see the numbers change live in the demo.
+Keep the Grafana dashboards open during steps 4–5. They auto-refresh (monitoring every 10 s, BI every 30 s), so the numbers change live in the demo. On the BI dashboards, the **Data as of** tile and the **Refresh history** table show which refresh the data comes from.
+
+**Already ran refreshes 0–2 before Milestone 2?** Pull the latest code, run `docker compose up -d` (restarts Grafana with the new BI folder), then trigger the DAG **`sdi_05_publish_bi`** once with `{"refresh_id": 2}`. For a clean demo, start over with `docker compose down -v` and run refreshes 0, 1 and 2 again.
 
 Optional: `docker compose --profile watcher up -d file-watcher` starts a 24/7 watchdog daemon. It triggers the ingestion DAGs as soon as a file lands, including files uploaded through `POST /ingest/file?name=<file>.csv` (raw CSV as the request body).
 
@@ -111,6 +119,17 @@ Numbers below are from our real run on the team laptop (Windows + Docker Desktop
 - **109 deliberately broken rows** were injected (55 + 54), and validation rejected exactly those 109.
 - `dim_medicine` grows by 4 rows per refresh. These are the SCD Type 2 versions created by the price and safety-stock changes; sales in each month link to the price valid on the sale date.
 
+## Milestone 2: the BI layer
+After the mart is refreshed, DAG `sdi_05_publish_bi` copies three small tables from DuckDB into the Postgres schema `bi`: `sales_monthly` (month × medicine × channel), `demand_monthly` (month × hospital × therapeutic class) and `refresh_status` (one row per refresh). It then checks that they contain the newest month. Grafana reads them, because it has no built-in DuckDB connector. The copy happens in one transaction, so a dashboard never sees half-loaded data.
+
+| Dashboard | Question | What it shows (Jan 2023 – Feb 2026) |
+|---|---|---|
+| **BI 1 · Channel Revenue & Gross Margin** | Where does revenue come from, and which channel earns most? | Retail brings 60.2% of the $6.13M revenue, Hospital 22.9%, E-commerce 16.9%. Gross margin is the **same 23.4% in every channel**, so profit grows only with volume. Revenue is lumpy: Jan 2025 alone was about 11× a normal month. |
+| **BI 2 · Hospital Forecast vs Actual & Unfulfilled Demand** | Are forecasts right, and where is demand unmet? | Consumption beat the forecast in 29 of 38 months (ratio 1.011): forecasts are slightly too low. 97% of the 3,211 unfulfilled packs are in large hospitals; Pacific University Hospital alone has 41%. |
+| **BI 3 · Fast vs Slow Movers & Cold-Chain Medicines** | Which medicines move fastest and slowest, by therapeutic class? | The 3 slowest movers are the 3 cold-chain medicines (insulins, semaglutide): 2.2% of packs but 15.6% of revenue, so each cold-chain pack earns about 8.2× an average pack. |
+
+All three have filters (channel, therapeutic class, hospital, cold chain) and use the time picker. The full stories, the "what changes after each refresh" table and the assumptions are in `docs/Milestone2_BI_Report.pdf`.
+
 ## Assumptions
 - Channel groups: `Ecommerce` → E-commerce; physical sale at a `Hospital Pharmacy` → Hospital; everything else → Retail.
 - "Implement an API for ingestion" is read as a REST ingestion service (FastAPI) that receives files and events.
@@ -121,7 +140,10 @@ Numbers below are from our real run on the team laptop (Windows + Docker Desktop
 
 ## Re-building the docs
 ```bash
-python grafana/build_dashboards.py              # dashboard JSON
+python grafana/build_dashboards.py              # monitoring dashboard JSON
+python grafana/build_bi_dashboards.py           # BI dashboard JSON
+python scripts/render_bi_previews.py            # BI dashboard previews (needs refreshes 0-2 published)
+python scripts/build_bi_report.py               # Milestone 2 BI report PDF (reads the bi schema)
 python scripts/render_dashboard_previews.py     # layout previews from the local ops tables (development only)
 python scripts/build_generation_report.py       # PDF report (reads docs/laptop_run_results.json)
 python scripts/build_phase1_excel.py            # Excel file (reads docs/laptop_run_results.json)
