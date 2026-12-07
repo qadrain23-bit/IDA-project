@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 DS = {"type": "grafana-postgresql-datasource", "uid": "pharma_pg"}
-OUT = Path(__file__).parent / "dashboards"
+OUT = Path(__file__).parent / "dashboards" / "monitoring"
 
 # (title, panel type, sql, grid w, grid h, extra options)
 DASHBOARDS = {
