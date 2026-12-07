@@ -1,8 +1,16 @@
 apiVersion: 1
 providers:
-  - name: pharma-sdi
+  # pipeline observability (batch, streaming, storage, query performance)
+  - name: pharma-sdi-monitoring
     folder: Pharma SDI - Phase 1
     type: file
     updateIntervalSeconds: 30
     options:
-      path: /var/lib/grafana/dashboards
+      path: /var/lib/grafana/dashboards/monitoring
+  # business intelligence layer (Milestone 2)
+  - name: pharma-sdi-bi
+    folder: Pharma SDI - BI Dashboards
+    type: file
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards/bi
