@@ -120,6 +120,6 @@ CREATE TABLE IF NOT EXISTS fact_replenishment_daily (
     bin_capacity_packs       INTEGER,
     bin_utilization_pct      DOUBLE,
     stockout_risk_score      DOUBLE,             -- 0 (safe) .. 100 (stocked out)
-    stock_status             VARCHAR,            -- Stockout / Below safety stock / Reorder now / Healthy / Overstock
+    stock_status             VARCHAR,            -- Stockout / Below safety stock / Reorder now / Healthy / Overstock / Inactive
     PRIMARY KEY (snapshot_date_key, warehouse_key, medicine_key)
 );

@@ -277,10 +277,11 @@ def build_replenishment(con, date_from: str, date_to: str) -> int:
                CASE WHEN avg_out > 0 THEN round(available / avg_out, 1) END,
                safety_stock_days, round(lead_days, 1), round(ss_packs, 0), round(rop, 0), round(max_stock, 0),
                bin_cap, CASE WHEN bin_cap > 0 THEN round(100.0 * on_hand / bin_cap, 1) END,
-               CASE WHEN available <= 0 THEN 100.0
-                    WHEN avg_out = 0 THEN 0.0
+               CASE WHEN avg_out = 0 THEN 0.0
+                    WHEN available <= 0 THEN 100.0
                     ELSE round(greatest(0, least(100, 100.0 * (1 - available / rop))), 1) END,
-               CASE WHEN available <= 0 THEN 'Stockout'
+               CASE WHEN available <= 0 AND avg_out = 0 THEN 'Inactive'   -- no stock and no demand for 30 days
+                    WHEN available <= 0 THEN 'Stockout'
                     WHEN available < ss_packs THEN 'Below safety stock'
                     WHEN available < rop THEN 'Reorder now'
                     WHEN available > max_stock THEN 'Overstock'
