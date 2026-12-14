@@ -235,6 +235,154 @@ def gen_generic(key: str, target: date, refresh_id: int, rng) -> tuple[pd.DataFr
     return df, {"rows": n, "malformed_injected": bad}
 
 
+def gen_delivery(target: date, refresh_id: int, rng, mfg: pd.DataFrame, master: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """New shipment lines: time-shifted bootstrap, but lines of one old shipment stay one shipment and,
+    where a batch of the same medicine was produced in this refresh, the line ships that new batch."""
+    hist = _history("delivery")
+    n, pool = _monthly_volume(hist, "DispatchDate")
+    df = pool.sample(n=n, replace=len(pool) < n, random_state=int(rng.integers(1e9))).reset_index(drop=True)
+    df = _shift_into_month(df, "DispatchDate", target, rng)
+    old = df["ShipmentID"].tolist()
+    new_ids = dict(zip(dict.fromkeys(old), _next_ids(hist["ShipmentID"], len(set(old)))))
+    df["ShipmentID"] = [new_ids[o] for o in old]
+    df["ShipmentLineNumber"] = df.groupby("ShipmentID").cumcount() + 1
+    sscc = dict(zip(new_ids.values(), _next_ids(hist["SSCC18"], len(new_ids))))
+    df["SSCC18"] = df["ShipmentID"].map(sscc)
+    seal = dict(zip(new_ids.values(), _next_ids(hist["SealNumber"], len(new_ids))))
+    df["SealNumber"] = df["ShipmentID"].map(seal)
+    new_batches = mfg.dropna(subset=["MedicineID", "ManufacturingOrderID"]).groupby("MedicineID")
+    linked = 0
+    for i, med in df["MedicineID"].items():
+        if med in new_batches.groups:
+            b = new_batches.get_group(med).sample(1, random_state=int(rng.integers(1e9))).iloc[0]
+            df.loc[i, ["ManufacturingOrderID", "ProductionBatchID", "OriginPlantID"]] = \
+                [b["ManufacturingOrderID"], b["ProductionBatchID"], b["PlantID"]]
+            linked += 1
+    df = df.sort_values(["DispatchDate", "ShipmentID", "ShipmentLineNumber"]).reset_index(drop=True)
+    df, bad = _inject_bad_rows(df, OTHER_BAD_ROW_SHARE, rng, [("ShipmentID", np.nan)])
+    return df, {"rows": n, "linked_to_new_batches": linked, "malformed_injected": bad}
+
+
+def gen_warehouse(target: date, refresh_id: int, rng, deliveries: pd.DataFrame, master: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Daily lot snapshots for the new month by ROLLING FORWARD the stock of every open lot.
+
+    Unlike a bootstrap, quantities stay consistent: opening = yesterday's closing, demand per
+    warehouse x medicine = its average daily outflow over the last 90 days, demand is picked from
+    the lot that expires first (FEFO) except in ~3.5% of picks (the source's FEFO miss rate), lots
+    expire on their expiry date, and every new shipment line becomes a new lot on its delivery day.
+    """
+    hist = _history("warehouse")
+    for c in ("ClosingQuantityPacks", "ShippedQuantityPacks", "AllocatedBinCapacityPacks", "WarehouseTotalCapacityPacks"):
+        hist[c] = pd.to_numeric(hist[c], errors="coerce")
+    hist = hist.dropna(subset=["InventorySnapshotID", "WarehouseLotID"])
+    hist["SnapshotDate"] = pd.to_datetime(hist["SnapshotDate"], errors="coerce")
+    last_day = hist["SnapshotDate"].max()
+    last = hist[hist["SnapshotDate"] == last_day]
+    lots = last[last["ClosingQuantityPacks"] > 0].copy()          # open lots carried into the new month
+    recent = hist[hist["SnapshotDate"] > last_day - pd.Timedelta(days=90)]
+    demand = (recent.groupby(["WarehouseID", "MedicineID"])["ShippedQuantityPacks"].sum() / 90).to_dict()
+    wh_info = hist.sort_values("SnapshotDate").groupby("WarehouseID").last()[["WarehouseGLN", "WarehouseName", "WarehouseTotalCapacityPacks"]]
+    zones = hist.groupby(["WarehouseID", "StorageCondition"])["StorageZoneID"].agg(lambda z: sorted(set(z)))
+    shelf = master.set_index("MedicineID")["ShelfLifeMonths"].astype(int).to_dict()
+    cold = master.set_index("MedicineID")["ColdChainFlag"].to_dict()
+    gtin = master.set_index("MedicineID")["GTIN14"].to_dict()
+
+    # new lots from this month's deliveries
+    dv = deliveries.dropna(subset=["ShipmentID", "MedicineID"]).copy()
+    dv["ActualDeliveryDate"] = pd.to_datetime(dv["ActualDeliveryDate"], errors="coerce")
+    next_lot = _next_ids(hist["WarehouseLotID"], len(dv))
+    arrivals = {}
+    for k, (_, d) in enumerate(dv.iterrows()):
+        cond = "2-8 C" if cold.get(d["MedicineID"]) == "Y" else "15-25 C"
+        zl = zones.get((d["DestinationWarehouseID"], cond)) or zones.get((d["DestinationWarehouseID"], "15-25 C"))
+        expiry = d["ActualDeliveryDate"] + pd.DateOffset(months=shelf.get(d["MedicineID"], 24)) - pd.Timedelta(days=60)
+        arrivals.setdefault(d["ActualDeliveryDate"].normalize(), []).append({
+            "WarehouseLotID": next_lot[k], "InboundShipmentID": d["ShipmentID"],
+            "InboundShipmentLineNumber": str(d["ShipmentLineNumber"]), "ProductionBatchID": d["ProductionBatchID"],
+            "MedicineID": d["MedicineID"], "WarehouseID": d["DestinationWarehouseID"],
+            "StorageZoneID": zl[int(rng.integers(len(zl)))], "StorageCondition": cond,
+            "BatchExpiryDate": expiry.strftime("%Y-%m-%d"), "qty": int(pd.to_numeric(d["ReceivedQuantityPacks"], errors="coerce") or 0),
+            "AllocatedBinCapacityPacks": int(pd.to_numeric(d["ReceivedQuantityPacks"], errors="coerce") * 1.15 // 100 * 100 + 100)})
+
+    state = {r["WarehouseLotID"]: {**{c: r[c] for c in ("InboundShipmentID", "InboundShipmentLineNumber", "ProductionBatchID",
+                                                          "MedicineID", "WarehouseID", "StorageZoneID", "StorageCondition",
+                                                          "BatchExpiryDate")},
+                                    "closing": int(r["ClosingQuantityPacks"]), "bin": int(r["AllocatedBinCapacityPacks"]),
+                                    "age": 99} for _, r in lots.iterrows()}
+    out = []
+    days = pd.date_range(pd.Timestamp(target), pd.Timestamp(target) + pd.offsets.MonthEnd(0), freq="D")
+    fefo_miss = 0
+    for day in days:
+        for a in arrivals.get(day, []):
+            state[a["WarehouseLotID"]] = {**{k: v for k, v in a.items() if k not in ("qty", "AllocatedBinCapacityPacks")},
+                                          "closing": 0, "bin": a["AllocatedBinCapacityPacks"], "age": 0, "arriving": a["qty"]}
+        by_pair = {}
+        for lot_id, st in state.items():
+            by_pair.setdefault((st["WarehouseID"], st["MedicineID"]), []).append(lot_id)
+        rows_today = {}
+        for (wh, med), lot_ids in by_pair.items():
+            lot_ids.sort(key=lambda l: state[l]["BatchExpiryDate"])
+            need = int(round(demand.get((wh, med), 0) * rng.uniform(0.6, 1.4)))
+            pickable = [l for l in lot_ids if state[l]["age"] >= 2 and state[l]["BatchExpiryDate"] > day.strftime("%Y-%m-%d")
+                        and state[l]["closing"] > 0]
+            order = pickable
+            miss = len(pickable) > 1 and rng.random() < 0.035
+            if miss:                                     # picker takes a later-expiring lot first
+                order = pickable[1:] + pickable[:1]
+                fefo_miss += 1
+            picked = {}
+            for l in order:
+                take = min(need, state[l]["closing"])
+                if take > 0:
+                    picked[l] = take
+                    need -= take
+            for l in lot_ids:
+                rows_today[l] = (picked.get(l, 0), miss and l in picked and l != pickable[0])
+        for lot_id, (ship, fefo_n) in rows_today.items():
+            st = state[lot_id]
+            opening = st["closing"]
+            received = st.pop("arriving", 0)
+            expired_now = st["BatchExpiryDate"] <= day.strftime("%Y-%m-%d") and opening > 0
+            damaged = int(rng.random() < 0.01) * min(opening, int(rng.integers(1, 15)))
+            expired = opening - damaged if expired_now else 0
+            ship = 0 if expired_now else min(ship, opening - damaged)
+            closing = opening + received - ship - damaged - expired
+            quarantine = closing if st["age"] < 2 else 0
+            reserved = int(min(closing - quarantine, round(ship * rng.uniform(0, 0.3))))
+            dte = (pd.Timestamp(st["BatchExpiryDate"]) - day).days
+            status = ("Expired" if expired_now else "Quarantined" if quarantine else "Depleted" if closing == 0
+                      else "Near expiry" if dte <= 180 else "Available")
+            out.append({
+                "SnapshotDate": day.strftime("%Y-%m-%d"), "WarehouseLotID": lot_id,
+                "InboundShipmentID": st["InboundShipmentID"], "InboundShipmentLineNumber": st["InboundShipmentLineNumber"],
+                "ProductionBatchID": st["ProductionBatchID"], "MedicineID": st["MedicineID"], "GTIN14": gtin.get(st["MedicineID"]),
+                "WarehouseID": st["WarehouseID"], "WarehouseGLN": wh_info.loc[st["WarehouseID"], "WarehouseGLN"],
+                "WarehouseName": wh_info.loc[st["WarehouseID"], "WarehouseName"], "StorageZoneID": st["StorageZoneID"],
+                "StorageCondition": st["StorageCondition"], "BatchExpiryDate": st["BatchExpiryDate"], "DaysToExpiry": dte,
+                "InventoryStatus": status, "OpeningQuantityPacks": opening, "ReceivedQuantityPacks": received,
+                "PutawayQuantityPacks": received, "QuarantineQuantityPacks": quarantine,
+                "AvailableQuantityPacks": closing - quarantine - reserved, "ReservedQuantityPacks": reserved,
+                "PickedQuantityPacks": ship, "ShippedQuantityPacks": ship, "TransferInQuantityPacks": 0,
+                "TransferOutQuantityPacks": 0, "DamagedQuantityPacks": damaged, "ExpiredQuantityPacks": expired,
+                "AdjustmentQuantityPacks": 0, "ClosingQuantityPacks": closing, "StockoutFlag": "Y" if closing == 0 else "N",
+                "NearExpiryFlag": "Y" if 0 < dte <= 180 else "N", "FEFOComplianceFlag": "N" if fefo_n else "Y",
+                "CycleCountPerformedFlag": "N", "CycleCountVariancePacks": 0,
+                "DockToStockHours": round(rng.uniform(4, 12), 1) if received else np.nan,
+                "OrderPickingAccuracyPct": round(rng.uniform(98.5, 100), 2) if ship else np.nan,
+                "AllocatedBinCapacityPacks": st["bin"], "WarehouseTotalCapacityPacks": int(wh_info.loc[st["WarehouseID"], "WarehouseTotalCapacityPacks"]),
+                "WarehouseActivityStatus": ("Receive and putaway" if received else "Expiry disposal pending" if expired_now
+                                            else "Storage monitoring" if quarantine else "Pick and dispatch"),
+                "SourceSystem": "WMS_DAILY_SNAPSHOT"})
+            st["closing"] = closing
+            st["age"] += 1
+        state = {k: v for k, v in state.items() if v["closing"] > 0}   # depleted / expired lots stop reporting
+    df = pd.DataFrame(out)
+    df.insert(0, "InventorySnapshotID", _next_ids(hist["InventorySnapshotID"], len(df)))
+    df, bad = _inject_bad_rows(df, OTHER_BAD_ROW_SHARE, rng, [("InventorySnapshotID", np.nan)])
+    return df, {"rows": len(df), "open_lots_carried": len(lots), "new_lots": len(dv), "fefo_misses": fefo_miss,
+                "malformed_injected": bad}
+
+
 # --------------------------------------------------------------------------- driver
 def next_target_month() -> date:
     sales = _history("sales")
@@ -254,8 +402,10 @@ def generate(refresh_id: int, target: date | None = None, seed: int | None = Non
     outputs = {"master": (master, minfo)}
     outputs["sales"] = gen_sales(target, refresh_id, rng, master)
     outputs["hospital"] = gen_hospital(target, refresh_id, rng)
-    for key in ("manufacturing", "delivery", "warehouse", "iot"):
-        outputs[key] = gen_generic(key, target, refresh_id, rng)
+    outputs["manufacturing"] = gen_generic("manufacturing", target, refresh_id, rng)
+    outputs["delivery"] = gen_delivery(target, refresh_id, rng, outputs["manufacturing"][0], master)
+    outputs["warehouse"] = gen_warehouse(target, refresh_id, rng, outputs["delivery"][0], master)
+    outputs["iot"] = gen_generic("iot", target, refresh_id, rng)
 
     for key, (df, info) in outputs.items():
         fname = SOURCES[key][0][:-4] + tag + ".csv"
