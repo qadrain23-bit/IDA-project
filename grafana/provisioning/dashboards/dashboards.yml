@@ -14,3 +14,10 @@ providers:
     updateIntervalSeconds: 30
     options:
       path: /var/lib/grafana/dashboards/bi
+  # Phase 2 - Inventory, Expiry & Replenishment (Milestone 3)
+  - name: pharma-ier
+    folder: Pharma IER - Phase 2
+    type: file
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards/ier
