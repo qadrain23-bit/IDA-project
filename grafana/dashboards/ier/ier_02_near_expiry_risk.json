@@ -436,7 +436,7 @@
         "w": 12,
         "h": 9
       },
-      "description": "Cell colour: yellow > $0, orange > $10k, red > $50k at wholesale price.",
+      "description": "Rows = only those with stock expiring within 180 days. Cell colour: yellow > $0, orange > $10k, red > $50k at wholesale price.",
       "targets": [
         {
           "refId": "A",
@@ -447,7 +447,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT warehouse_name AS \"Warehouse\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '0-30 days')) AS \"0-30 days (USD)\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '31-60 days')) AS \"31-60 days (USD)\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '61-90 days')) AS \"61-90 days (USD)\",\n                     round(sum(value_wholesale_usd) FILTER (WHERE bucket_order BETWEEN 1 AND 3)) AS \"Total <= 90 days (USD)\",\n                     sum(packs) FILTER (WHERE bucket_order BETWEEN 1 AND 3) AS \"Packs <= 90 days\"\n              FROM bi.ier_expiry_daily WHERE warehouse_name IN ($warehouse) AND therapeutic_class IN ($tclass) AND snapshot_date = (SELECT max(snapshot_date) FROM bi.ier_expiry_daily WHERE $__timeFilter(snapshot_date)) GROUP BY 1 ORDER BY \"Total <= 90 days (USD)\" DESC NULLS LAST"
+          "rawSql": "SELECT warehouse_name AS \"Warehouse\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '0-30 days')) AS \"0-30 days (USD)\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '31-60 days')) AS \"31-60 days (USD)\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '61-90 days')) AS \"61-90 days (USD)\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '91-180 days')) AS \"91-180 days (USD)\",\n                     round(sum(value_wholesale_usd) FILTER (WHERE bucket_order BETWEEN 1 AND 3)) AS \"Total <= 90 days (USD)\",\n                     sum(packs) FILTER (WHERE bucket_order BETWEEN 1 AND 3) AS \"Packs <= 90 days\"\n              FROM bi.ier_expiry_daily WHERE warehouse_name IN ($warehouse) AND therapeutic_class IN ($tclass) AND snapshot_date = (SELECT max(snapshot_date) FROM bi.ier_expiry_daily WHERE $__timeFilter(snapshot_date)) AND bucket_order BETWEEN 1 AND 4\n              GROUP BY 1 ORDER BY \"Total <= 90 days (USD)\" DESC NULLS LAST, \"91-180 days (USD)\" DESC"
         }
       ],
       "fieldConfig": {
@@ -528,7 +528,7 @@
         "w": 12,
         "h": 9
       },
-      "description": "Cell colour: yellow > $0, orange > $10k, red > $50k at wholesale price.",
+      "description": "Rows = only those with stock expiring within 180 days. Cell colour: yellow > $0, orange > $10k, red > $50k at wholesale price.",
       "targets": [
         {
           "refId": "A",
@@ -539,7 +539,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT therapeutic_class AS \"Therapeutic class\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '0-30 days')) AS \"0-30 days (USD)\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '31-60 days')) AS \"31-60 days (USD)\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '61-90 days')) AS \"61-90 days (USD)\",\n                     round(sum(value_wholesale_usd) FILTER (WHERE bucket_order BETWEEN 1 AND 3)) AS \"Total <= 90 days (USD)\",\n                     sum(packs) FILTER (WHERE bucket_order BETWEEN 1 AND 3) AS \"Packs <= 90 days\"\n              FROM bi.ier_expiry_daily WHERE warehouse_name IN ($warehouse) AND therapeutic_class IN ($tclass) AND snapshot_date = (SELECT max(snapshot_date) FROM bi.ier_expiry_daily WHERE $__timeFilter(snapshot_date)) GROUP BY 1 ORDER BY \"Total <= 90 days (USD)\" DESC NULLS LAST"
+          "rawSql": "SELECT therapeutic_class AS \"Therapeutic class\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '0-30 days')) AS \"0-30 days (USD)\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '31-60 days')) AS \"31-60 days (USD)\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '61-90 days')) AS \"61-90 days (USD)\", round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '91-180 days')) AS \"91-180 days (USD)\",\n                     round(sum(value_wholesale_usd) FILTER (WHERE bucket_order BETWEEN 1 AND 3)) AS \"Total <= 90 days (USD)\",\n                     sum(packs) FILTER (WHERE bucket_order BETWEEN 1 AND 3) AS \"Packs <= 90 days\"\n              FROM bi.ier_expiry_daily WHERE warehouse_name IN ($warehouse) AND therapeutic_class IN ($tclass) AND snapshot_date = (SELECT max(snapshot_date) FROM bi.ier_expiry_daily WHERE $__timeFilter(snapshot_date)) AND bucket_order BETWEEN 1 AND 4\n              GROUP BY 1 ORDER BY \"Total <= 90 days (USD)\" DESC NULLS LAST, \"91-180 days (USD)\" DESC"
         }
       ],
       "fieldConfig": {

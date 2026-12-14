@@ -103,7 +103,7 @@
         "w": 4,
         "h": 4
       },
-      "description": "Warehouse x medicine pairs with zero available packs on the latest day.",
+      "description": "Warehouse x medicine pairs with zero available packs on the latest day while demand exists (pairs with no stock AND no demand for 30 days are 'Inactive' and not counted).",
       "targets": [
         {
           "refId": "A",

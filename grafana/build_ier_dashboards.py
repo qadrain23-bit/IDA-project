@@ -53,7 +53,8 @@ STATUS_COLS = ", ".join(f"""count(*) FILTER (WHERE stock_status = '{s}') AS "{s}
 
 # ------------------------------------------------------------------ IER 1: stockout vs overstock
 IER1 = [
-    status_count("Stockout", RED, "Warehouse x medicine pairs with zero available packs on the latest day."),
+    status_count("Stockout", RED, "Warehouse x medicine pairs with zero available packs on the latest day while demand exists "
+                 "(pairs with no stock AND no demand for 30 days are 'Inactive' and not counted)."),
     status_count("Below safety stock", ORANGE, "Available < avg daily outflow x safety stock days."),
     status_count("Reorder now", YELLOW, "Above safety stock but below the reorder point (demand during lead time + safety stock)."),
     status_count("Healthy", GREEN),
@@ -98,7 +99,7 @@ def bucket_value(b, color):
 
 
 MATRIX_COLS = ", ".join(f"""round(sum(value_wholesale_usd) FILTER (WHERE expiry_bucket = '{b}')) AS "{b} (USD)\""""
-                        for b in ("0-30 days", "31-60 days", "61-90 days"))
+                        for b in ("0-30 days", "31-60 days", "61-90 days", "91-180 days"))
 MATRIX_HEAT = [{"color": "transparent", "value": None}, {"color": YELLOW, "value": 1}, {"color": ORANGE, "value": 10000},
                {"color": RED, "value": 50000}]
 
@@ -107,8 +108,9 @@ def matrix(title, dim, w):
     sql = f"""SELECT {dim} AS "{title.split(' x ')[0]}", {MATRIX_COLS},
                      round(sum(value_wholesale_usd) FILTER (WHERE bucket_order BETWEEN 1 AND 3)) AS "Total <= 90 days (USD)",
                      sum(packs) FILTER (WHERE bucket_order BETWEEN 1 AND 3) AS "Packs <= 90 days"
-              FROM bi.ier_expiry_daily WHERE {E_LATEST} GROUP BY 1 ORDER BY "Total <= 90 days (USD)" DESC NULLS LAST"""
-    p = (title, "table", sql, w, 9, dict(thresholds=MATRIX_HEAT, desc="Cell colour: yellow > $0, orange > $10k, red > $50k at wholesale price."))
+              FROM bi.ier_expiry_daily WHERE {E_LATEST} AND bucket_order BETWEEN 1 AND 4
+              GROUP BY 1 ORDER BY "Total <= 90 days (USD)" DESC NULLS LAST, "91-180 days (USD)" DESC"""
+    p = (title, "table", sql, w, 9, dict(thresholds=MATRIX_HEAT, desc="Rows = only those with stock expiring within 180 days. Cell colour: yellow > $0, orange > $10k, red > $50k at wholesale price."))
     return p
 
 
