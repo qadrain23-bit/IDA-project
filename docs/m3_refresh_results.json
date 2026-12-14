@@ -1,0 +1,636 @@
+{
+ "0": {
+  "extract": [
+   {
+    "extract_id": 1,
+    "source_key": "delivery",
+    "rows_extracted": 999,
+    "snapshot_from": null,
+    "snapshot_to": null,
+    "partitions": 1,
+    "duration_s": 0.143
+   },
+   {
+    "extract_id": 1,
+    "source_key": "manufacturing",
+    "rows_extracted": 561,
+    "snapshot_from": null,
+    "snapshot_to": null,
+    "partitions": 1,
+    "duration_s": 0.107
+   },
+   {
+    "extract_id": 1,
+    "source_key": "warehouse",
+    "rows_extracted": 112184,
+    "snapshot_from": "2023-01-23",
+    "snapshot_to": "2025-12-31",
+    "partitions": 1074,
+    "duration_s": 2.9
+   }
+  ],
+  "transform": {
+   "pending_extracts": [
+    1
+   ],
+   "new_manufacturing_rows": 561,
+   "new_delivery_rows": 999,
+   "new_snapshot_rows": 112184,
+   "snapshot_from": "2023-01-23",
+   "snapshot_to": "2025-12-31",
+   "fact_snapshot_inserted": 112184,
+   "replenishment_rows": 130774,
+   "fact_snapshot_total": 112184,
+   "fact_replenishment_total": 130774,
+   "dim_lot_rows": 964,
+   "dq_failed": [],
+   "duration_s": 3.29
+  },
+  "publish": {
+   "refresh_id": 0,
+   "snapshot_to": "2025-12-31",
+   "ier_stock_position": 52330,
+   "ier_expiry_daily": 41358,
+   "ier_lot_latest": 132,
+   "ier_fefo_daily": 7457,
+   "duration_s": 1.11
+  },
+  "latest_day": [
+   {
+    "v": "2025-12-31"
+   }
+  ],
+  "status_counts": [
+   {
+    "stock_status": "Below safety stock",
+    "n": 32
+   },
+   {
+    "stock_status": "Reorder now",
+    "n": 20
+   },
+   {
+    "stock_status": "Healthy",
+    "n": 10
+   },
+   {
+    "stock_status": "Overstock",
+    "n": 54
+   },
+   {
+    "stock_status": "Stockout",
+    "n": 24
+   },
+   {
+    "stock_status": "Inactive",
+    "n": 16
+   }
+  ],
+  "value_le90": [
+   {
+    "expiry_bucket": "61-90 days",
+    "v": 6355.0,
+    "p": 1324.0
+   },
+   {
+    "expiry_bucket": "91-180 days",
+    "v": 159183.0,
+    "p": 6932.0
+   },
+   {
+    "expiry_bucket": "0-30 days",
+    "v": 26344.0,
+    "p": 2061.0
+   },
+   {
+    "expiry_bucket": ">180 days",
+    "v": 4670430.0,
+    "p": 672889.0
+   },
+   {
+    "expiry_bucket": "31-60 days",
+    "v": 4664.0,
+    "p": 700.0
+   }
+  ],
+  "fefo": [
+   {
+    "warehouse_name": "Midwest Distribution Center",
+    "picks": 18502.0,
+    "wms": 655.0,
+    "rec": 2283.0
+   },
+   {
+    "warehouse_name": "New England Cold Chain Hub",
+    "picks": 21760.0,
+    "wms": 756.0,
+    "rec": 3414.0
+   },
+   {
+    "warehouse_name": "Northeast Distribution Center",
+    "picks": 17999.0,
+    "wms": 658.0,
+    "rec": 2136.0
+   },
+   {
+    "warehouse_name": "Southeast Distribution Center",
+    "picks": 13625.0,
+    "wms": 507.0,
+    "rec": 1477.0
+   },
+   {
+    "warehouse_name": "Southern Distribution Center",
+    "picks": 20291.0,
+    "wms": 711.0,
+    "rec": 2853.0
+   },
+   {
+    "warehouse_name": "Western Distribution Center",
+    "picks": 18046.0,
+    "wms": 645.0,
+    "rec": 1934.0
+   }
+  ],
+  "dq": [
+   {
+    "check_name": "closing_balance_identity",
+    "rows_checked": 112184,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "available_identity",
+    "rows_checked": 112184,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "no_negative_stock",
+    "rows_checked": 112184,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "opening_equals_previous_closing",
+    "rows_checked": 111220,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "one_row_per_lot_per_day",
+    "rows_checked": 112184,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "replenishment_one_row_per_pair_day",
+    "rows_checked": 130774,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "all_new_snapshot_rows_loaded",
+    "rows_checked": 112184,
+    "rows_failed": 0,
+    "passed": true,
+    "details": "rows that found no dimension match or were duplicates"
+   },
+   {
+    "check_name": "lot_day_gaps (info)",
+    "rows_checked": 112184,
+    "rows_failed": 0,
+    "passed": true,
+    "details": "missing lot-days, expected where a malformed row was rejected at ingestion"
+   },
+   {
+    "check_name": "fefo_flag_vs_recomputed (info)",
+    "rows_checked": 110223,
+    "rows_failed": 10165,
+    "passed": true,
+    "details": "WMS flagged 3932 FEFO misses, recomputed rule finds 14097, both agree on 503"
+   }
+  ]
+ },
+ "1": {
+  "extract": [
+   {
+    "extract_id": 2,
+    "source_key": "delivery",
+    "rows_extracted": 27,
+    "snapshot_from": null,
+    "snapshot_to": null,
+    "partitions": 1,
+    "duration_s": 0.053
+   },
+   {
+    "extract_id": 2,
+    "source_key": "manufacturing",
+    "rows_extracted": 16,
+    "snapshot_from": null,
+    "snapshot_to": null,
+    "partitions": 1,
+    "duration_s": 0.06
+   },
+   {
+    "extract_id": 2,
+    "source_key": "warehouse",
+    "rows_extracted": 3938,
+    "snapshot_from": "2026-01-01",
+    "snapshot_to": "2026-01-31",
+    "partitions": 31,
+    "duration_s": 0.204
+   }
+  ],
+  "transform": {
+   "pending_extracts": [
+    2
+   ],
+   "new_manufacturing_rows": 16,
+   "new_delivery_rows": 27,
+   "new_snapshot_rows": 3938,
+   "snapshot_from": "2026-01-01",
+   "snapshot_to": "2026-01-31",
+   "fact_snapshot_inserted": 3938,
+   "replenishment_rows": 4765,
+   "fact_snapshot_total": 116122,
+   "fact_replenishment_total": 135539,
+   "dim_lot_rows": 991,
+   "dq_failed": [],
+   "duration_s": 0.68
+  },
+  "publish": {
+   "refresh_id": 1,
+   "snapshot_to": "2026-01-31",
+   "ier_stock_position": 52362,
+   "ier_expiry_daily": 40999,
+   "ier_lot_latest": 125,
+   "ier_fefo_daily": 7673,
+   "duration_s": 1.4
+  },
+  "latest_day": [
+   {
+    "v": "2026-01-31"
+   }
+  ],
+  "status_counts": [
+   {
+    "stock_status": "Below safety stock",
+    "n": 8
+   },
+   {
+    "stock_status": "Reorder now",
+    "n": 13
+   },
+   {
+    "stock_status": "Healthy",
+    "n": 11
+   },
+   {
+    "stock_status": "Overstock",
+    "n": 69
+   },
+   {
+    "stock_status": "Stockout",
+    "n": 24
+   },
+   {
+    "stock_status": "Inactive",
+    "n": 26
+   }
+  ],
+  "value_le90": [
+   {
+    "expiry_bucket": "61-90 days",
+    "v": 17910.0,
+    "p": 1194.0
+   },
+   {
+    "expiry_bucket": "91-180 days",
+    "v": 37638.0,
+    "p": 4499.0
+   },
+   {
+    "expiry_bucket": ">180 days",
+    "v": 5599533.0,
+    "p": 776900.0
+   }
+  ],
+  "fefo": [
+   {
+    "warehouse_name": "Midwest Distribution Center",
+    "picks": 19134.0,
+    "wms": 663.0,
+    "rec": 2291.0
+   },
+   {
+    "warehouse_name": "New England Cold Chain Hub",
+    "picks": 22295.0,
+    "wms": 759.0,
+    "rec": 3417.0
+   },
+   {
+    "warehouse_name": "Northeast Distribution Center",
+    "picks": 18492.0,
+    "wms": 659.0,
+    "rec": 2137.0
+   },
+   {
+    "warehouse_name": "Southeast Distribution Center",
+    "picks": 14063.0,
+    "wms": 512.0,
+    "rec": 1482.0
+   },
+   {
+    "warehouse_name": "Southern Distribution Center",
+    "picks": 20847.0,
+    "wms": 713.0,
+    "rec": 2855.0
+   },
+   {
+    "warehouse_name": "Western Distribution Center",
+    "picks": 18598.0,
+    "wms": 645.0,
+    "rec": 1934.0
+   }
+  ],
+  "dq": [
+   {
+    "check_name": "closing_balance_identity",
+    "rows_checked": 116122,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "available_identity",
+    "rows_checked": 116122,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "no_negative_stock",
+    "rows_checked": 116122,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "opening_equals_previous_closing",
+    "rows_checked": 115123,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "one_row_per_lot_per_day",
+    "rows_checked": 116122,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "replenishment_one_row_per_pair_day",
+    "rows_checked": 135539,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "all_new_snapshot_rows_loaded",
+    "rows_checked": 3938,
+    "rows_failed": 0,
+    "passed": true,
+    "details": "rows that found no dimension match or were duplicates"
+   },
+   {
+    "check_name": "lot_day_gaps (info)",
+    "rows_checked": 116122,
+    "rows_failed": 8,
+    "passed": true,
+    "details": "missing lot-days, expected where a malformed row was rejected at ingestion"
+   },
+   {
+    "check_name": "fefo_flag_vs_recomputed (info)",
+    "rows_checked": 113429,
+    "rows_failed": 10165,
+    "passed": true,
+    "details": "WMS flagged 3951 FEFO misses, recomputed rule finds 14116, both agree on 522"
+   }
+  ]
+ },
+ "2": {
+  "extract": [
+   {
+    "extract_id": 3,
+    "source_key": "delivery",
+    "rows_extracted": 27,
+    "snapshot_from": null,
+    "snapshot_to": null,
+    "partitions": 1,
+    "duration_s": 0.055
+   },
+   {
+    "extract_id": 3,
+    "source_key": "manufacturing",
+    "rows_extracted": 16,
+    "snapshot_from": null,
+    "snapshot_to": null,
+    "partitions": 1,
+    "duration_s": 0.056
+   },
+   {
+    "extract_id": 3,
+    "source_key": "warehouse",
+    "rows_extracted": 3655,
+    "snapshot_from": "2026-02-01",
+    "snapshot_to": "2026-02-28",
+    "partitions": 28,
+    "duration_s": 0.179
+   }
+  ],
+  "transform": {
+   "pending_extracts": [
+    3
+   ],
+   "new_manufacturing_rows": 16,
+   "new_delivery_rows": 27,
+   "new_snapshot_rows": 3655,
+   "snapshot_from": "2026-02-01",
+   "snapshot_to": "2026-02-28",
+   "fact_snapshot_inserted": 3655,
+   "replenishment_rows": 4044,
+   "fact_snapshot_total": 119777,
+   "fact_replenishment_total": 139583,
+   "dim_lot_rows": 1016,
+   "dq_failed": [],
+   "duration_s": 0.61
+  },
+  "publish": {
+   "refresh_id": 2,
+   "snapshot_to": "2026-02-28",
+   "ier_stock_position": 52164,
+   "ier_expiry_daily": 40647,
+   "ier_lot_latest": 136,
+   "ier_fefo_daily": 7869,
+   "duration_s": 1.22
+  },
+  "latest_day": [
+   {
+    "v": "2026-02-28"
+   }
+  ],
+  "status_counts": [
+   {
+    "stock_status": "Healthy",
+    "n": 12
+   },
+   {
+    "stock_status": "Stockout",
+    "n": 6
+   },
+   {
+    "stock_status": "Below safety stock",
+    "n": 14
+   },
+   {
+    "stock_status": "Reorder now",
+    "n": 6
+   },
+   {
+    "stock_status": "Inactive",
+    "n": 26
+   },
+   {
+    "stock_status": "Overstock",
+    "n": 79
+   }
+  ],
+  "value_le90": [
+   {
+    "expiry_bucket": "31-60 days",
+    "v": 13170.0,
+    "p": 878.0
+   },
+   {
+    "expiry_bucket": ">180 days",
+    "v": 6588766.0,
+    "p": 909307.0
+   },
+   {
+    "expiry_bucket": "91-180 days",
+    "v": 34757.0,
+    "p": 4168.0
+   }
+  ],
+  "fefo": [
+   {
+    "warehouse_name": "Midwest Distribution Center",
+    "picks": 19616.0,
+    "wms": 668.0,
+    "rec": 2296.0
+   },
+   {
+    "warehouse_name": "New England Cold Chain Hub",
+    "picks": 22725.0,
+    "wms": 761.0,
+    "rec": 3419.0
+   },
+   {
+    "warehouse_name": "Northeast Distribution Center",
+    "picks": 18877.0,
+    "wms": 663.0,
+    "rec": 2141.0
+   },
+   {
+    "warehouse_name": "Southeast Distribution Center",
+    "picks": 14446.0,
+    "wms": 514.0,
+    "rec": 1484.0
+   },
+   {
+    "warehouse_name": "Southern Distribution Center",
+    "picks": 21358.0,
+    "wms": 716.0,
+    "rec": 2858.0
+   },
+   {
+    "warehouse_name": "Western Distribution Center",
+    "picks": 19015.0,
+    "wms": 647.0,
+    "rec": 1936.0
+   }
+  ],
+  "dq": [
+   {
+    "check_name": "closing_balance_identity",
+    "rows_checked": 119777,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "available_identity",
+    "rows_checked": 119777,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "no_negative_stock",
+    "rows_checked": 119777,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "opening_equals_previous_closing",
+    "rows_checked": 118746,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "one_row_per_lot_per_day",
+    "rows_checked": 119777,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "replenishment_one_row_per_pair_day",
+    "rows_checked": 139583,
+    "rows_failed": 0,
+    "passed": true,
+    "details": null
+   },
+   {
+    "check_name": "all_new_snapshot_rows_loaded",
+    "rows_checked": 3655,
+    "rows_failed": 0,
+    "passed": true,
+    "details": "rows that found no dimension match or were duplicates"
+   },
+   {
+    "check_name": "lot_day_gaps (info)",
+    "rows_checked": 119777,
+    "rows_failed": 15,
+    "passed": true,
+    "details": "missing lot-days, expected where a malformed row was rejected at ingestion"
+   },
+   {
+    "check_name": "fefo_flag_vs_recomputed (info)",
+    "rows_checked": 116037,
+    "rows_failed": 10165,
+    "passed": true,
+    "details": "WMS flagged 3969 FEFO misses, recomputed rule finds 14134, both agree on 540"
+   }
+  ]
+ }
+}
