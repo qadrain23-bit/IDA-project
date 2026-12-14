@@ -32,6 +32,8 @@ def _wm_key(source: str) -> str:
 
 
 def extract(refresh_id: int | None = None) -> dict:
+    from .batch_ingest import init_postgres
+    init_postgres()          # the @daily run can fire before the first batch load created the tables
     with pg_conn() as conn, conn.cursor() as cur:
         cur.execute("SELECT coalesce(max(extract_id), 0) + 1 FROM ops.ier_extract_log")
         extract_id = cur.fetchone()[0]

@@ -22,7 +22,9 @@ def daily_snapshot():
     @task
     def extract_new_snapshots() -> dict:
         from pipeline.ier_extract import extract
-        return extract(refresh_id_from_context(get_current_context()))
+        ctx = get_current_context()
+        scheduled = ctx["dag_run"].run_type == "scheduled"     # daily run: not part of a numbered refresh
+        return extract(None if scheduled else refresh_id_from_context(ctx))
 
     @task
     def check_extract(stats: dict) -> dict:
