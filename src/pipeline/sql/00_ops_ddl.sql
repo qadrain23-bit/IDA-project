@@ -102,3 +102,37 @@ CREATE TABLE IF NOT EXISTS ops.etl_watermark (
     last_load_id  BIGINT NOT NULL DEFAULT 0,
     updated_at    TIMESTAMPTZ
 );
+
+-- ---------------------------------------------------------------------
+-- Phase 2 (IER): daily snapshot extraction log + data-quality results
+-- ---------------------------------------------------------------------
+-- one row per source per extraction run; the IER transform loads only
+-- extracts that are still PENDING, so a failed transform can be re-run
+-- without extracting again and without double-loading
+CREATE TABLE IF NOT EXISTS ops.ier_extract_log (
+    extract_id      BIGINT NOT NULL,
+    source_key      TEXT NOT NULL,            -- warehouse / delivery / manufacturing
+    refresh_id      INT,
+    from_load_id    BIGINT,
+    to_load_id      BIGINT,
+    rows_extracted  BIGINT,
+    snapshot_from   DATE,
+    snapshot_to     DATE,
+    partitions      INT,                      -- SnapshotDate partitions written
+    path            TEXT,
+    extracted_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    duration_s      NUMERIC(12,3),
+    status          TEXT NOT NULL,            -- PENDING / LOADED
+    loaded_at       TIMESTAMPTZ,
+    PRIMARY KEY (extract_id, source_key)
+);
+
+CREATE TABLE IF NOT EXISTS ops.ier_dq_check (
+    refresh_id    INT,
+    checked_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    check_name    TEXT NOT NULL,
+    rows_checked  BIGINT,
+    rows_failed   BIGINT,
+    passed        BOOLEAN NOT NULL,
+    details       TEXT
+);
