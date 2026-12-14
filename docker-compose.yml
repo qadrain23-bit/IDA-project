@@ -35,6 +35,9 @@ x-airflow-common: &airflow-common
     - ./src:/opt/pipeline/src
     - ./data:/opt/pipeline/data
     - ./logs:/opt/airflow/logs
+    - ./scripts:/opt/pipeline/scripts     # report / Excel builders can run inside the container
+    - ./grafana:/opt/pipeline/grafana
+    - ./docs:/opt/pipeline/docs
   depends_on:
     postgres:
       condition: service_healthy
