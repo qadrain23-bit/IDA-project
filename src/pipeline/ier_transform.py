@@ -359,7 +359,7 @@ def run_transform(refresh_id: int | None = None) -> dict:
     stats: dict = {"pending_extracts": sorted({e for v in pending.values() for e, *_ in v})}
     try:
         con.execute((SQL_DIR / "40_ier_mart_ddl.sql").read_text())
-        if con.execute("SELECT count(*) FROM dim_medicine").fetchone()[0] == 0:
+        if not _exists(con, "dim_medicine") or con.execute("SELECT count(*) FROM dim_medicine").fetchone()[0] == 0:
             raise RuntimeError("dim_medicine is empty - run the SDI transform (sdi_03_transform_mart) first")
         stats.update(_load_extracts(con, pending))
         con.execute("BEGIN TRANSACTION")
