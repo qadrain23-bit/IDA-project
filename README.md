@@ -1,6 +1,6 @@
-# Pharma Cold Chain DWH + BI Pipeline — Phase 1: Sales & Demand Intelligence (SDI)
+# Pharma Cold Chain DWH + BI Pipeline — Phase 1 (SDI) + Phase 2 (IER)
 
-Intelligent Data Architectures, Fall 2026 · Milestone 1 (pipeline up to the query layer) + Milestone 2 (BI layer and refreshing)
+Intelligent Data Architectures, Fall 2026 · Milestone 1 (pipeline up to the query layer) + Milestone 2 (BI layer and refreshing) + Milestone 3 (Inventory, Expiry & Replenishment mart and BI)
 
 An automated data-engineering pipeline, run by **Apache Airflow**, that:
 
@@ -11,6 +11,7 @@ An automated data-engineering pipeline, run by **Apache Airflow**, that:
 5. **optimizes and benchmarks** the analytical queries (summary tables, indexes, partitions)
 6. records **monitoring metrics** for every step, shown on **4 Grafana monitoring dashboards**
 7. **publishes BI tables** after every refresh and shows them on **3 Grafana BI dashboards** (Milestone 2)
+8. builds a second mart, **Inventory, Expiry & Replenishment (IER)**, from a daily snapshot extraction partitioned by SnapshotDate, and shows it on **4 Grafana IER dashboards** (Milestone 3)
 
 New data is always **added** to the warehouse. History is never wiped.
 
@@ -40,6 +41,12 @@ flowchart LR
 | `src/pipeline/` | All pipeline logic as a Python package (the DAGs only call it) |
 | `src/pipeline/sql/` | DDL: ops (monitoring) schema, staging schema, star schema, summary tables, bi (BI serving) schema |
 | `grafana/` | Datasource + 4 monitoring dashboards (`dashboards/monitoring`) + 3 BI dashboards (`dashboards/bi`), provisioned automatically (`build_dashboards.py`, `build_bi_dashboards.py` build the JSON) |
+| `dags/ier_01..03` | Milestone 3 DAGs: `ier_01_daily_snapshot` (@daily extraction), `ier_02_transform_mart`, `ier_03_publish_bi` (all also run inside the master refresh) |
+| `src/pipeline/ier_*.py` | IER extraction, transformation and BI publishing; DDL in `sql/40_ier_mart_ddl.sql` and `sql/31_ier_bi_ddl.sql` |
+| `grafana/dashboards/ier` | 4 IER dashboards (built by `grafana/build_ier_dashboards.py`) |
+| `docs/Milestone.3.Report.pdf` | Milestone 3 report: data engineering dashboard analysis, problems and solutions, approach, assumptions |
+| `docs/Milestone.3.IER.DWH.Excel.xlsx` / `docs/Milestone.3.IER.BI.Excel.xlsx` | Milestone 3 Excel files: star schema, dictionary, rules, partitions, refresh log, DQ checks / dashboard catalog, KPIs per refresh, expiry matrix, FEFO scorecard |
+| `docs/Milestone3_Setup_and_Demo_Guide.md` | Setup on a new computer and the 5-minute demo video plan |
 | `docs/Milestone2_BI_Report.pdf` | Milestone 2 report: the BI layer, each BI dashboard and the story it tells, what changes per refresh, assumptions |
 | `docs/dashboards/bi_0*.png` | Previews of the 3 BI dashboards, drawn from the same SQL Grafana runs |
 | `docs/Data_Generation_Report.pdf` | 2-page report: data generation logic and statistics |
@@ -59,7 +66,7 @@ flowchart LR
    docker compose up -d --build
    ```
    - Airflow: http://localhost:8080 (admin / admin)
-   - Grafana: http://localhost:3000 (admin / admin). Folders "Pharma SDI - BI Dashboards" (Milestone 2) and "Pharma SDI - Phase 1" (monitoring)
+   - Grafana: http://localhost:3000 (admin / admin). Folders "Pharma IER - Phase 2" (Milestone 3), "Pharma SDI - BI Dashboards" (Milestone 2) and "Pharma SDI - Phase 1" (monitoring)
    - Ingestion API docs: http://localhost:8000/docs
 3. **Initial load.** In Airflow, trigger **`sdi_99_master_refresh`** with config `{"refresh_id": 0}`. This loads the full 2023–2025 history (about 2–3 minutes).
 4. **Refresh 1.** Trigger it again with `{"refresh_id": 1}`. This generates January 2026, streams the new sales, and updates the mart and the dashboards.
@@ -130,13 +137,40 @@ After the mart is refreshed, DAG `sdi_05_publish_bi` copies three small tables f
 
 All three have filters (channel, therapeutic class, hospital, cold chain) and use the time picker. The full stories, the "what changes after each refresh" table and the assumptions are in `docs/Milestone2_BI_Report.pdf`.
 
+## Milestone 3: Inventory, Expiry & Replenishment (IER)
+Sources: `02_manufacturing_data`, `03_manufacturer_delivery_data`, `04_warehouse_data` and the conformed `dim_medicine`.
+
+```mermaid
+flowchart LR
+    PG[(Postgres staging<br/>stg_warehouse, stg_delivery,<br/>stg_manufacturing)] -->|watermark| E[ier_01_daily_snapshot<br/>@daily]
+    E --> X[(bronze parquet<br/>snapshot_date=YYYY-MM-DD/)]
+    E --> LOG[(ops.ier_extract_log<br/>PENDING)]
+    X --> T[ier_02_transform_mart<br/>dims, 2 facts, DQ checks]
+    T --> D[(DuckDB IER mart<br/>+ gold parquet by year/month)]
+    D --> P[ier_03_publish_bi] --> BI[(bi.ier_*)] --> G[Grafana IER 0-3]
+```
+
+- **Star schema:** `dim_warehouse`, `dim_storage_zone`, `dim_lot` (lot + production batch + inbound shipment), junk `dim_inventory_status`, shared `dim_date` and SCD2 `dim_medicine`. Facts: `fact_inventory_snapshot` (lot × day, periodic snapshot) and `fact_replenishment_daily` (warehouse × medicine × day).
+- **Metrics:** Days Remaining Shelf Life, % shelf life left, expiry bucket, value at risk (SCD2 price of the day), FEFO compliance % (WMS flag and our recomputed rule), 30-day demand rate, days of cover, safety stock, reorder point, max stock, Stockout Risk score (0–100), stock status.
+- **Data quality:** 7 checks run in `ier_02` (balance identities, no negative stock, opening = previous closing, no duplicates, every new row loaded) and fail the DAG if broken; 2 information checks report gaps and the FEFO flag disagreement.
+
+| Dashboard | What it shows |
+|---|---|
+| **IER 0 · Pipeline & Data Quality** | Data engineering view: rows and SnapshotDate partitions per extract, pending extracts, run times, daily snapshot volume, DQ results |
+| **IER 1 · Regional Warehouse Stockout vs Overstock Monitor** | Medicines per stock status (latest day), mix and risk score per regional warehouse, daily trend, reorder and overstock action lists |
+| **IER 2 · Near-Expiry Risk Matrix** | Value at risk in 0–30 / 31–60 / 61–90 (and 91–180) days by warehouse and therapeutic class, trend, lot list |
+| **IER 3 · FEFO Compliance Score per Warehouse** | Recomputed vs WMS-reported FEFO %, per warehouse, cold room vs ambient, weekly trend, scorecard |
+
+Main findings (refresh 0 → 2): stockouts fell from 24 to 6 medicines but overstock rose from 54 to 79 and stock on hand grew 34%; the WMS reports about 96.5% FEFO compliance while the stock movements show 87.8%, and only about 64% in cold rooms. Details are in `docs/Milestone.3.Report.pdf`.
+
 ## Assumptions
 - Channel groups: `Ecommerce` → E-commerce; physical sale at a `Hospital Pharmacy` → Hospital; everything else → Retail.
 - "Implement an API for ingestion" is read as a REST ingestion service (FastAPI) that receives files and events.
 - Phase 1 streaming uses POS sales, because the IoT stream belongs to Phase 3. Latency = DB commit time − time the producer created the event.
 - Postgres size comes from `pg_total_relation_size()`, because Postgres runs in another container where `os.path.getsize()` can't see its files. The DuckDB per-table MB is the file size split by row share.
 - The content of the "Excel file Phase 1" is not defined in the brief; `docs/Phase1_SDI_Data_Mart.xlsx` is our interpretation.
-- Files 02, 03, 04 and 07 are generated and staged now but only modeled in Phases 2 and 3.
+- Files 02, 03 and 04 are modeled in the IER mart (Milestone 3); file 07 (IoT) is staged and will be modeled in Phase 3.
+- IER thresholds (30-day demand window, max stock = reorder point + 60 days, 60-day delist rule) are constants at the top of `src/pipeline/ier_transform.py`.
 
 ## Re-building the docs
 ```bash
@@ -144,6 +178,10 @@ python grafana/build_dashboards.py              # monitoring dashboard JSON
 python grafana/build_bi_dashboards.py           # BI dashboard JSON
 python scripts/render_bi_previews.py            # BI dashboard previews (needs refreshes 0-2 published)
 python scripts/build_bi_report.py               # Milestone 2 BI report PDF (reads the bi schema)
+python grafana/build_ier_dashboards.py          # IER dashboard JSON (Milestone 3)
+python scripts/render_ier_previews.py           # IER dashboard previews (needs refreshes 0-2)
+python scripts/build_m3_excels.py               # Milestone.3 DWH and BI Excel files (reads the live warehouse)
+python scripts/build_m3_report.py               # Milestone.3.Report.pdf (reads the live warehouse)
 python scripts/render_dashboard_previews.py     # layout previews from the local ops tables (development only)
 python scripts/build_generation_report.py       # PDF report (reads docs/laptop_run_results.json)
 python scripts/build_phase1_excel.py            # Excel file (reads docs/laptop_run_results.json)
