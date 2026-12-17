@@ -24,6 +24,12 @@ MART_TABLES = {  # table -> (domain, date expression)
     "dim_date": ("conformed", "full_date"),
     "agg_sales_monthly": ("sales", None),
     "agg_demand_monthly": ("hospital", None),
+    # Phase 2 (IER) and Phase 3 (EET) facts live in the same DuckDB file
+    "fact_inventory_snapshot": ("warehouse", "strptime(snapshot_date_key::VARCHAR, '%Y%m%d')"),
+    "fact_sensor_reading": ("iot", "event_ts"),
+    "fact_thermal_exposure_hourly": ("iot", "hour_ts"),
+    "fact_shipment_delivery": ("delivery", "strptime(dispatch_date_key::VARCHAR, '%Y%m%d')"),
+    "fact_batch_trace": ("delivery", None),
 }
 
 
