@@ -1,6 +1,6 @@
-# Pharma Cold Chain DWH + BI Pipeline — Phase 1 (SDI) + Phase 2 (IER)
+# Pharma Cold Chain DWH + BI Pipeline — Phase 1 (SDI) + Phase 2 (IER) + Phase 3 (EET)
 
-Intelligent Data Architectures, Fall 2026 · Milestone 1 (pipeline up to the query layer) + Milestone 2 (BI layer and refreshing) + Milestone 3 (Inventory, Expiry & Replenishment mart and BI)
+Intelligent Data Architectures, Fall 2026 · Milestone 1 (pipeline up to the query layer) + Milestone 2 (BI layer and refreshing) + Milestone 3 (Inventory, Expiry & Replenishment mart and BI) + Milestone 4 (End-to-End Traceability & cold-chain mart and BI)
 
 An automated data-engineering pipeline, run by **Apache Airflow**, that:
 
@@ -12,6 +12,7 @@ An automated data-engineering pipeline, run by **Apache Airflow**, that:
 6. records **monitoring metrics** for every step, shown on **4 Grafana monitoring dashboards**
 7. **publishes BI tables** after every refresh and shows them on **3 Grafana BI dashboards** (Milestone 2)
 8. builds a second mart, **Inventory, Expiry & Replenishment (IER)**, from a daily snapshot extraction partitioned by SnapshotDate, and shows it on **4 Grafana IER dashboards** (Milestone 3)
+9. streams IoT sensor logs through a **5-minute micro-batch DAG** with range validation against each medicine's limits and excursion alerts, builds a third mart, **End-to-End Traceability & cold chain (EET)**, with hourly thermal exposure, shipment OTIF and batch traceability, and shows it on **4 Grafana EET dashboards** (Milestone 4)
 
 New data is always **added** to the warehouse. History is never wiped.
 
@@ -46,6 +47,12 @@ flowchart LR
 | `grafana/dashboards/ier` | 4 IER dashboards (built by `grafana/build_ier_dashboards.py`) |
 | `docs/Milestone.3.Report.pdf` | Milestone 3 report: data engineering dashboard analysis, problems and solutions, approach, assumptions |
 | `docs/Milestone.3.IER.DWH.Excel.xlsx` / `docs/Milestone.3.IER.BI.Excel.xlsx` | Milestone 3 Excel files: star schema, dictionary, rules, partitions, refresh log, DQ checks / dashboard catalog, KPIs per refresh, expiry matrix, FEFO scorecard |
+| `dags/eet_01..03` | Milestone 4 DAGs: `eet_01_iot_microbatch` (every 5 minutes), `eet_02_transform_mart`, `eet_03_publish_bi` (all also run inside the master refresh) |
+| `src/pipeline/eet_*.py` | EET micro-batch ingestion + alerts, transformation and BI publishing; DDL in `sql/50_eet_mart_ddl.sql` and `sql/32_eet_bi_ddl.sql` |
+| `grafana/dashboards/eet` | 4 EET dashboards (built by `grafana/build_eet_dashboards.py`); previews in `docs/dashboards/eet_*.png` |
+| `docs/Milestone.4.Report.pdf` | Milestone 4 report: data engineering dashboard analysis, EET problems and solutions, approach, dashboard story, assumptions |
+| `docs/Milestone.4.EET.DWH.Excel.xlsx` / `docs/Milestone.4.EET.BI.Excel.xlsx` | Milestone 4 Excel files: star schema, dictionary, rules, refresh log, micro-batches, DQ, limits / dashboard catalog, KPIs per refresh, zone heatmap, carrier scorecard, batch trace |
+| `docs/Milestone4_Setup_and_Demo_Guide.md` | Milestone 4 run steps and the 5-minute demo video plan |
 | `docs/Milestone3_Setup_and_Demo_Guide.md` | Setup on a new computer and the 5-minute demo video plan |
 | `docs/Milestone2_BI_Report.pdf` | Milestone 2 report: the BI layer, each BI dashboard and the story it tells, what changes per refresh, assumptions |
 | `docs/dashboards/bi_0*.png` | Previews of the 3 BI dashboards, drawn from the same SQL Grafana runs |
@@ -163,13 +170,44 @@ flowchart LR
 
 Main findings (refresh 0 → 2): stockouts fell from 24 to 6 medicines but overstock rose from 54 to 79 and stock on hand grew 34%; the WMS reports about 96.5% FEFO compliance while the stock movements show 87.8%, and only about 64% in cold rooms. Details are in `docs/Milestone.3.Report.pdf`.
 
+## Milestone 4: End-to-End Traceability & Cold-Chain Performance (EET)
+Sources: `03_manufacturer_delivery_data`, `04_warehouse_data`, `07_iot_streaming_data` and the conformed `dim_medicine`, `dim_warehouse`, `dim_storage_zone`, `dim_lot`.
+
+```mermaid
+flowchart LR
+    G[Generator<br/>IoT logs for the new month] --> F[(data/iot_feed)]
+    F -->|every 5 min, 6 h windows| MB[eet_01_iot_microbatch<br/>validate + range check vs<br/>medicine limits]
+    MB --> PG[(staging.stg_iot)]
+    MB --> AL[(ops.eet_alert<br/>excursion alerts)]
+    PG -->|watermark| T[eet_02_transform_mart]
+    T --> X[(bronze parquet<br/>event_date=YYYY-MM-DD/)]
+    X --> D[(DuckDB EET mart<br/>4 facts + gold parquet)]
+    D --> P[eet_03_publish_bi] --> BI[(bi.eet_*)] --> GR[Grafana EET 0-3]
+```
+
+- **Micro-batch DAG:** `eet_01_iot_microbatch` runs every 5 minutes and loads at most 12 windows of 6 hours of sensor time per tick; inside a refresh it drains the whole feed. Progress is stored per file, so a run can stop and resume. A tick waits while batch files are still in landing.
+- **Dynamic range validation:** each reading is checked against the strictest range of the medicines it protects (zone → lots stored there; shipment → lines on board), not the device setting. Shipments also breach on shock ≥ 2.5 g. Breaches go to `ops.eet_alert` (Critical if ≥ 3 °C out or shock ≥ 3.5 g).
+- **Star schema:** `dim_device`, `dim_vehicle` (sealed load: SSCC + seal), `dim_carrier`, `dim_hour`, junk `dim_reading_profile` + the shared dims. Facts: `fact_sensor_reading` (transaction), `fact_thermal_exposure_hourly` (device × hour: minutes out of range, min/avg/max, mean kinetic temperature), `fact_shipment_delivery` (accumulating snapshot: OTIF, freight cost, delay) and `fact_batch_trace` (batch → shipment → lot → zone → sales, exposure and risk tier).
+- **Data quality:** 10 hard checks in `eet_02` (one row per reading and per device-hour, every reading has a location and medicine limits, minutes within the hour, OTIF = on time × in full, received + damaged + short = shipped, every line traced, every new reading loaded) + 3 information checks (device flag vs our rule, shipments without telemetry, TMS excursion flag vs telemetry).
+
+| Dashboard | What it shows |
+|---|---|
+| **EET 0 · Cold-Chain Pipeline & Data Quality** | Data engineering view: micro-batches, readings/s, gateway latency, rejected readings, run time per refresh, feed files, event_date partitions, DQ results, live alerts |
+| **EET 1 · Excursion Heatmaps (zones & in transit)** | Zone × day heatmap of minutes out of range, carrier × day heatmap of shocks, hourly temperature, zone scorecard with MKT, excursion events |
+| **EET 2 · Carrier OTIF & Freight Cost Efficiency** | OTIF / on time / in full by carrier, USD per pack and per mile, monthly OTIF, late/short reasons, carrier scorecard |
+| **EET 3 · End-to-End Batch Traceability** | Searchable batch → shipment → lot → sales table, risk tiers, packs sold from high-risk lots, exposure by carrier |
+
+Main findings (refresh 0 → 2): cold rooms are out of range 0.47% of the time vs 0.28% for ambient zones, and January 2026 was the worst month (0.67%); in transit the temperature never left the range, the risk is shocks (about 43 per 100 road shipments vs 18 by air); air is the most reliable carrier (OTIF 91%) but about 2–3.5× more expensive per pack; OTIF fell from 85% (Jan) to 78% (Feb); most exposure happens in storage, and 103 batch-lines passed 24 hours out of range. Details are in `docs/Milestone.4.Report.pdf`.
+
 ## Assumptions
 - Channel groups: `Ecommerce` → E-commerce; physical sale at a `Hospital Pharmacy` → Hospital; everything else → Retail.
 - "Implement an API for ingestion" is read as a REST ingestion service (FastAPI) that receives files and events.
 - Phase 1 streaming uses POS sales, because the IoT stream belongs to Phase 3. Latency = DB commit time − time the producer created the event.
 - Postgres size comes from `pg_total_relation_size()`, because Postgres runs in another container where `os.path.getsize()` can't see its files. The DuckDB per-table MB is the file size split by row share.
 - The content of the "Excel file Phase 1" is not defined in the brief; `docs/Phase1_SDI_Data_Mart.xlsx` is our interpretation.
-- Files 02, 03 and 04 are modeled in the IER mart (Milestone 3); file 07 (IoT) is staged and will be modeled in Phase 3.
+- Files 02, 03 and 04 are modeled in the IER mart (Milestone 3); files 03, 04 and 07 (IoT) in the EET mart (Milestone 4).
+- EET: the source has no truck id, so a "vehicle" is the sealed load of one shipment (SSCC + seal). A reading stands for the time until the device's next reading (capped at 2× its cadence). Lots in zones without their own logger take the worst monitored zone of the same type in that warehouse. Risk tiers: Low < 6 h, Medium 6–24 h or 2+ shocks, High > 24 h out of range. Constants are at the top of `src/pipeline/eet_transform.py` and `eet_microbatch.py`.
+- The source IoT export ends on 31 Dec 2025, so the 30 source shipments dispatched in January 2026 get their logger data with the January feed (refresh 1).
 - IER thresholds (30-day demand window, max stock = reorder point + 60 days, 60-day delist rule) are constants at the top of `src/pipeline/ier_transform.py`.
 
 ## Re-building the docs
@@ -182,6 +220,10 @@ python grafana/build_ier_dashboards.py          # IER dashboard JSON (Milestone 
 python scripts/render_ier_previews.py           # IER dashboard previews (needs refreshes 0-2)
 python scripts/build_m3_excels.py               # Milestone.3 DWH and BI Excel files (reads the live warehouse)
 python scripts/build_m3_report.py               # Milestone.3.Report.pdf (reads the live warehouse)
+python grafana/build_eet_dashboards.py          # EET dashboard JSON (Milestone 4)
+python scripts/render_eet_previews.py           # EET dashboard previews (needs refreshes 0-2)
+python scripts/build_m4_excels.py               # Milestone.4 DWH and BI Excel files (reads the live warehouse)
+python scripts/build_m4_report.py               # Milestone.4.Report.pdf (reads the live warehouse)
 python scripts/render_dashboard_previews.py     # layout previews from the local ops tables (development only)
 python scripts/build_generation_report.py       # PDF report (reads docs/laptop_run_results.json)
 python scripts/build_phase1_excel.py            # Excel file (reads docs/laptop_run_results.json)
