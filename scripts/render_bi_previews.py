@@ -47,7 +47,7 @@ def fmt(v, unit, dec):
         return v
     v = float(v)
     if unit == "currencyUSD":
-        return f"${v / 1e6:,.2f}M" if abs(v) >= 1e6 else f"${v:,.0f}"
+        return f"${v / 1e6:,.2f}M" if abs(v) >= 1e6 else f"${v:,.{dec or 0}f}"
     if unit == "percent":
         return f"{v:,.{dec if dec is not None else 1}f}%"
     if unit == "x":
