@@ -1,0 +1,796 @@
+{
+  "uid": "eet_03_batch_traceability",
+  "title": "EET 3 | End-to-End Batch Traceability",
+  "tags": [
+    "pharma",
+    "phase3",
+    "bi",
+    "eet"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "30s",
+  "time": {
+    "from": "2023-01-01T00:00:00.000Z",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "medicine",
+        "label": "Medicine",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "pharma_pg"
+        },
+        "query": "SELECT DISTINCT generic_name FROM bi.eet_batch_trace WHERE generic_name IS NOT NULL ORDER BY 1",
+        "definition": "SELECT DISTINCT generic_name FROM bi.eet_batch_trace WHERE generic_name IS NOT NULL ORDER BY 1",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1,
+        "hide": 0
+      },
+      {
+        "name": "exposure",
+        "label": "Exposure status",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "pharma_pg"
+        },
+        "query": "SELECT DISTINCT exposure_status FROM bi.eet_batch_trace ORDER BY 1",
+        "definition": "SELECT DISTINCT exposure_status FROM bi.eet_batch_trace ORDER BY 1",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1,
+        "hide": 0
+      },
+      {
+        "name": "batch",
+        "label": "Batch / lot / shipment contains",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "hide": 0
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "EET dashboards",
+      "type": "dashboards",
+      "tags": [
+        "eet"
+      ],
+      "asDropdown": true
+    },
+    {
+      "title": "IER dashboards",
+      "type": "dashboards",
+      "tags": [
+        "ier"
+      ],
+      "asDropdown": true
+    },
+    {
+      "title": "SDI BI dashboards",
+      "type": "dashboards",
+      "tags": [
+        "bi"
+      ],
+      "asDropdown": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Batch-lines traced",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS n FROM bi.eet_batch_trace WHERE generic_name IN ($medicine) AND exposure_status IN ($exposure) AND $__timeFilter(dispatch_date) AND (production_batch_id || ' ' || shipment_id || ' ' || coalesce(lot_id, '')) ILIKE '%' || '$batch' || '%'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#2a78d6"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Linked to a warehouse lot",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Shipment lines whose lot already appears in a warehouse snapshot.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 100.0 * count(lot_id) / nullif(count(*), 0) AS pct FROM bi.eet_batch_trace WHERE generic_name IN ($medicine) AND exposure_status IN ($exposure) AND $__timeFilter(dispatch_date) AND (production_batch_id || ' ' || shipment_id || ' ' || coalesce(lot_id, '')) ILIKE '%' || '$batch' || '%'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#1baf7a"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 3,
+      "title": "With transit telemetry",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 100.0 * count(*) FILTER (WHERE exposure_status <> 'No transit telemetry') / nullif(count(*), 0) AS pct FROM bi.eet_batch_trace WHERE generic_name IN ($medicine) AND exposure_status IN ($exposure) AND $__timeFilter(dispatch_date) AND (production_batch_id || ' ' || shipment_id || ' ' || coalesce(lot_id, '')) ILIKE '%' || '$batch' || '%'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#2a78d6"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 4,
+      "title": "High-risk batch-lines (QA review)",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Cumulative time out of range > 24 h (transit + storage). Risk: None / Low < 6 h / Medium 6-24 h or 2+ shocks / High > 24 h.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) FILTER (WHERE excursion_risk = 'High') AS n FROM bi.eet_batch_trace WHERE generic_name IN ($medicine) AND exposure_status IN ($exposure) AND $__timeFilter(dispatch_date) AND (production_batch_id || ' ' || shipment_id || ' ' || coalesce(lot_id, '')) ILIKE '%' || '$batch' || '%'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#1baf7a",
+                "value": null
+              },
+              {
+                "color": "#d62a5c",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Packs sold from high-risk lots",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Packs already sold to pharmacies/patients from those lots: the scope of a recall check.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce(sum(packs_sold) FILTER (WHERE excursion_risk = 'High'), 0) AS n FROM bi.eet_batch_trace WHERE generic_name IN ($medicine) AND exposure_status IN ($exposure) AND $__timeFilter(dispatch_date) AND (production_batch_id || ' ' || shipment_id || ' ' || coalesce(lot_id, '')) ILIKE '%' || '$batch' || '%'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#d62a5c"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 6,
+      "title": "Data as of",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Newest sensor reading published to the BI layer (UTC), and which refresh published it.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT to_char(readings_to AT TIME ZONE 'UTC', 'DD Mon YYYY HH24:MI') || '  (refresh ' || coalesce(refresh_id::text, '-') || ')' AS data_as_of FROM bi.eet_refresh_status ORDER BY published_at DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5a5a5a"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^data_as_of$/",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 7,
+      "title": "Excursion risk of batch-lines",
+      "type": "piechart",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 8,
+        "h": 10
+      },
+      "description": "Transit excursion = temperature/humidity out of range or shock >= 2.5 g on the truck; storage excursion = the zone holding the lot was out of range while the lot was there (zones without their own logger use the worst monitored zone of the same type in that warehouse). Risk by cumulative hours out of range.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) FILTER (WHERE excursion_risk = 'None') AS \"None\", count(*) FILTER (WHERE excursion_risk = 'Low') AS \"Low\", count(*) FILTER (WHERE excursion_risk = 'Medium') AS \"Medium\", count(*) FILTER (WHERE excursion_risk = 'High') AS \"High\"\n         FROM bi.eet_batch_trace WHERE generic_name IN ($medicine) AND exposure_status IN ($exposure) AND $__timeFilter(dispatch_date) AND (production_batch_id || ' ' || shipment_id || ' ' || coalesce(lot_id, '')) ILIKE '%' || '$batch' || '%'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "None"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#1baf7a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Low"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#eda100"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Medium"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#eb6834"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "High"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d62a5c"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "displayLabels": [
+          "percent"
+        ],
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Exposure status by carrier",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 4,
+        "w": 16,
+        "h": 10
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT carrier_name AS carrier, count(*) FILTER (WHERE exposure_status = 'Clean') AS \"Clean\", count(*) FILTER (WHERE exposure_status = 'Storage excursion') AS \"Storage excursion\", count(*) FILTER (WHERE exposure_status = 'Transit excursion') AS \"Transit excursion\", count(*) FILTER (WHERE exposure_status = 'Transit + storage excursion') AS \"Transit + storage excursion\", count(*) FILTER (WHERE exposure_status = 'No transit telemetry') AS \"No transit telemetry\"\n         FROM bi.eet_batch_trace WHERE generic_name IN ($medicine) AND exposure_status IN ($exposure) AND $__timeFilter(dispatch_date) AND (production_batch_id || ' ' || shipment_id || ' ' || coalesce(lot_id, '')) ILIKE '%' || '$batch' || '%' GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#2a78d6"
+          },
+          "custom": {
+            "fillOpacity": 90,
+            "lineWidth": 0,
+            "gradientMode": "none",
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Clean"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#1baf7a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Storage excursion"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#eda100"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Transit excursion"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#eb6834"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Transit + storage excursion"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d62a5c"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "No transit telemetry"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5a5a5a"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "showValue": "never",
+        "stacking": "normal",
+        "xTickLabelRotation": 0,
+        "barWidth": 0.75,
+        "groupWidth": 0.7,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Trace: batch -> shipment -> warehouse lot -> sales (filter with the text box)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 11
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT production_batch_id AS \"Batch\", generic_name AS \"Medicine\", origin_plant_id AS \"Plant\", shipment_id AS \"Shipment\",\n                carrier_name AS \"Carrier\", transport_mode AS \"Mode\", dispatch_date AS \"Dispatched\", delivery_date AS \"Delivered\",\n                lot_id AS \"Lot\", warehouse_name AS \"Warehouse\", zone_id AS \"Zone\", exposure_status AS \"Exposure\",\n                excursion_risk AS \"Risk\", excursion_hours_total AS \"Hours out of range\",\n                transit_excursion_minutes AS \"Transit min out\", transit_shock_events AS \"Shocks\", transit_max_temp_c AS \"Transit max C\",\n                storage_days AS \"Days stored\", storage_excursion_minutes AS \"Storage min out\", packs_received AS \"Received\",\n                packs_on_hand_latest AS \"On hand now\", packs_sold AS \"Sold\"\n         FROM bi.eet_batch_trace WHERE generic_name IN ($medicine) AND exposure_status IN ($exposure) AND $__timeFilter(dispatch_date) AND (production_batch_id || ' ' || shipment_id || ' ' || coalesce(lot_id, '')) ILIKE '%' || '$batch' || '%'\n         ORDER BY CASE excursion_risk WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 3 ELSE 4 END, dispatch_date DESC LIMIT 300"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#2a78d6"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Risk"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "None": {
+                        "color": "#1baf7a",
+                        "index": 0
+                      },
+                      "Low": {
+                        "color": "#eda100",
+                        "index": 1
+                      },
+                      "Medium": {
+                        "color": "#eb6834",
+                        "index": 2
+                      },
+                      "High": {
+                        "color": "#d62a5c",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    }
+  ]
+}

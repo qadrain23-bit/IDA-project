@@ -1,0 +1,861 @@
+{
+  "uid": "eet_01_excursion_heatmaps",
+  "title": "EET 1 | Live Temperature & Humidity Excursion Heatmaps (Zones & In-Transit)",
+  "tags": [
+    "pharma",
+    "phase3",
+    "bi",
+    "eet"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "30s",
+  "time": {
+    "from": "2025-11-01T00:00:00.000Z",
+    "to": "2026-03-31T23:59:59.000Z"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "warehouse",
+        "label": "Warehouse",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "pharma_pg"
+        },
+        "query": "SELECT DISTINCT warehouse_name FROM bi.eet_zone_daily ORDER BY 1",
+        "definition": "SELECT DISTINCT warehouse_name FROM bi.eet_zone_daily ORDER BY 1",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1,
+        "hide": 0
+      },
+      {
+        "name": "zone_type",
+        "label": "Zone type",
+        "type": "custom",
+        "query": "Cold room,Ambient",
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "text": "Cold room",
+            "value": "Cold room",
+            "selected": false
+          },
+          {
+            "text": "Ambient",
+            "value": "Ambient",
+            "selected": false
+          }
+        ],
+        "hide": 0
+      },
+      {
+        "name": "carrier",
+        "label": "Carrier",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "pharma_pg"
+        },
+        "query": "SELECT DISTINCT carrier_name FROM bi.eet_shipment WHERE carrier_name IS NOT NULL ORDER BY 1",
+        "definition": "SELECT DISTINCT carrier_name FROM bi.eet_shipment WHERE carrier_name IS NOT NULL ORDER BY 1",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1,
+        "hide": 0
+      },
+      {
+        "name": "mode",
+        "label": "Transport mode",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "pharma_pg"
+        },
+        "query": "SELECT DISTINCT transport_mode FROM bi.eet_shipment WHERE transport_mode IS NOT NULL ORDER BY 1",
+        "definition": "SELECT DISTINCT transport_mode FROM bi.eet_shipment WHERE transport_mode IS NOT NULL ORDER BY 1",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1,
+        "hide": 0
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "EET dashboards",
+      "type": "dashboards",
+      "tags": [
+        "eet"
+      ],
+      "asDropdown": true
+    },
+    {
+      "title": "IER dashboards",
+      "type": "dashboards",
+      "tags": [
+        "ier"
+      ],
+      "asDropdown": true
+    },
+    {
+      "title": "SDI BI dashboards",
+      "type": "dashboards",
+      "tags": [
+        "bi"
+      ],
+      "asDropdown": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Zone minutes out of range",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Minutes the storage zones spent outside the temperature range of the medicines they hold.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT sum(minutes_temp_excursion) AS m FROM bi.eet_zone_daily WHERE $__timeFilter(day) AND warehouse_name IN ($warehouse) AND zone_type IN ($zone_type)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#d62a5c"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Share of zone time out of range",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT 100 * sum(minutes_temp_excursion) / nullif(sum(minutes_monitored), 0) AS pct FROM bi.eet_zone_daily WHERE $__timeFilter(day) AND warehouse_name IN ($warehouse) AND zone_type IN ($zone_type)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#1baf7a",
+                "value": null
+              },
+              {
+                "color": "#eda100",
+                "value": 0.5
+              },
+              {
+                "color": "#d62a5c",
+                "value": 2
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Zones with an excursion (newest day)",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(DISTINCT zone_id) FILTER (WHERE minutes_temp_excursion > 0) AS n FROM bi.eet_zone_daily\n         WHERE $__timeFilter(day) AND warehouse_name IN ($warehouse) AND zone_type IN ($zone_type) AND day = (SELECT max(day) FROM bi.eet_zone_daily WHERE $__timeFilter(day))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#1baf7a",
+                "value": null
+              },
+              {
+                "color": "#eb6834",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 4,
+      "title": "In-transit shock events (>= 2.5 g)",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT sum(shock_events) AS n FROM bi.eet_transit_daily WHERE $__timeFilter(day) AND carrier_name IN ($carrier) AND transport_mode IN ($mode)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#eb6834"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 5,
+      "title": "In-transit minutes out of range",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Temperature + humidity minutes outside the limits of the medicines on board, over all shipment loggers.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT sum(minutes_temp_excursion) + sum(minutes_humidity_excursion) AS m FROM bi.eet_transit_daily WHERE $__timeFilter(day) AND carrier_name IN ($carrier) AND transport_mode IN ($mode)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#1baf7a",
+                "value": null
+              },
+              {
+                "color": "#d62a5c",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 6,
+      "title": "Data as of",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Newest sensor reading published to the BI layer (UTC), and which refresh published it.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT to_char(readings_to AT TIME ZONE 'UTC', 'DD Mon YYYY HH24:MI') || '  (refresh ' || coalesce(refresh_id::text, '-') || ')' AS data_as_of FROM bi.eet_refresh_status ORDER BY published_at DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5a5a5a"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^data_as_of$/",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 7,
+      "title": "Warehouse zone heatmap: minutes out of temperature range per day",
+      "type": "status-history",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 13
+      },
+      "description": "One row per storage zone, one cell per day. Green = always inside the range of the medicines stored there; orange = one out-of-range reading (a 3-hour interval), red = more than one.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT day::timestamp AS time, warehouse_id || ' ' || split_part(zone_id, '-', 2) || '-' || split_part(zone_id, '-', 3) AS metric,\n                minutes_temp_excursion AS value\n         FROM bi.eet_zone_daily WHERE $__timeFilter(day) AND warehouse_name IN ($warehouse) AND zone_type IN ($zone_type) ORDER BY 1, 2"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#1baf7a",
+                "value": null
+              },
+              {
+                "color": "#eb6834",
+                "value": 1
+              },
+              {
+                "color": "#d62a5c",
+                "value": 181
+              }
+            ]
+          },
+          "custom": {
+            "lineWidth": 0,
+            "fillOpacity": 90
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "rowHeight": 0.85,
+        "colWidth": 0.95,
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "In-transit heatmap: shock events per carrier and mode per day",
+      "type": "status-history",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 7
+      },
+      "description": "Readings with shock >= 2.5 g from shipment loggers. Temperature and humidity stayed inside the limits in transit (see the stat above), so handling shocks are the in-transit risk.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT day::timestamp AS time, carrier_name || ' (' || transport_mode || ')' AS metric, sum(shock_events) AS value\n         FROM bi.eet_transit_daily WHERE $__timeFilter(day) AND carrier_name IN ($carrier) AND transport_mode IN ($mode) GROUP BY 1, 2 ORDER BY 1, 2"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#1baf7a",
+                "value": null
+              },
+              {
+                "color": "#eda100",
+                "value": 1
+              },
+              {
+                "color": "#eb6834",
+                "value": 2
+              },
+              {
+                "color": "#d62a5c",
+                "value": 4
+              }
+            ]
+          },
+          "custom": {
+            "lineWidth": 0,
+            "fillOpacity": 90
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "rowHeight": 0.85,
+        "colWidth": 0.95,
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Hourly temperature in the last 14 days of data (selected warehouses)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 14,
+        "h": 9
+      },
+      "description": "Live view: time-weighted average temperature per zone and hour. Cold rooms must stay at 2-8 C, ambient zones at 15-25 C.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT hour_ts AS time, zone_id AS metric, avg_temp_c AS value FROM bi.eet_zone_hourly_recent\n        WHERE warehouse_name IN ($warehouse) AND zone_type IN ($zone_type) ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "pointSize": 5,
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Zone scorecard (selected range)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 24,
+        "w": 10,
+        "h": 9
+      },
+      "description": "MKT = mean kinetic temperature (dH/R = 10,000 K): one temperature that has the same effect on the medicine as the varying ones.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT zone_id AS \"Zone\", max(zone_type) AS \"Type\", max(limit_min_c) || '-' || max(limit_max_c) || ' C' AS \"Allowed\",\n                round(sum(avg_temp_c * minutes_monitored) / nullif(sum(minutes_monitored), 0), 1) AS \"Avg C\",\n                round((10000 / -ln(sum(minutes_monitored * exp(-10000 / (mkt_c + 273.15))) / nullif(sum(minutes_monitored), 0)) - 273.15)::numeric, 1) AS \"MKT C\",\n                max(max_temp_c) AS \"Max C\", min(min_temp_c) AS \"Min C\", round(sum(minutes_temp_excursion)) AS \"Min out of range\",\n                round(100 * sum(minutes_temp_excursion) / nullif(sum(minutes_monitored), 0), 2) AS \"% time out\",\n                sum(breach_readings) AS \"Breach readings\"\n         FROM bi.eet_zone_daily WHERE $__timeFilter(day) AND warehouse_name IN ($warehouse) AND zone_type IN ($zone_type) GROUP BY zone_id ORDER BY \"Min out of range\" DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#2a78d6"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "Excursion events (newest first)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pharma_pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 24,
+        "h": 9
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pharma_pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT event_ts AS \"Time (UTC)\", severity AS \"Severity\", asset_type AS \"Asset\", location AS \"Zone / shipment\",\n               coalesce(warehouse_name, carrier_name) AS \"Warehouse / carrier\", breach_type AS \"Breach\",\n               temperature_c AS \"Temp C\", limit_min_c || '-' || limit_max_c AS \"Allowed C\", deviation_c AS \"Off by C\",\n               humidity_pct AS \"RH %\", shock_g AS \"Shock g\"\n        FROM bi.eet_excursion_event WHERE $__timeFilter(event_ts) ORDER BY event_ts DESC LIMIT 100"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#2a78d6"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Severity"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Critical": {
+                        "color": "#d62a5c",
+                        "index": 0
+                      },
+                      "Warning": {
+                        "color": "#eda100",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    }
+  ]
+}

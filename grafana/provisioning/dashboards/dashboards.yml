@@ -21,3 +21,10 @@ providers:
     updateIntervalSeconds: 30
     options:
       path: /var/lib/grafana/dashboards/ier
+  # Phase 3 - End-to-End Traceability & cold-chain performance (Milestone 4)
+  - name: pharma-eet
+    folder: Pharma EET - Phase 3
+    type: file
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards/eet
