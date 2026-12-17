@@ -15,6 +15,7 @@ LANDING_DIR = DATA_DIR / "landing"      # file-watcher drop zone for batch files
 STREAM_DIR = DATA_DIR / "stream_in"     # files replayed as a real-time event stream
 ARCHIVE_DIR = DATA_DIR / "archive"      # files move here after successful ingestion
 WAREHOUSE_DIR = DATA_DIR / "warehouse"  # DuckDB data mart + parquet partitions
+IOT_FEED_DIR = DATA_DIR / "iot_feed"    # new IoT sensor logs, drained by the EET micro-batch DAG
 DUCKDB_PATH = Path(os.getenv("DUCKDB_PATH", WAREHOUSE_DIR / "sdi_mart.duckdb"))
 
 PG = {
@@ -50,5 +51,5 @@ def source_key_for_file(filename: str) -> str | None:
     return None
 
 
-for _d in (LANDING_DIR, STREAM_DIR, ARCHIVE_DIR, WAREHOUSE_DIR):
+for _d in (LANDING_DIR, STREAM_DIR, ARCHIVE_DIR, WAREHOUSE_DIR, IOT_FEED_DIR):
     _d.mkdir(parents=True, exist_ok=True)

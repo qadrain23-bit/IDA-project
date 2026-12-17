@@ -5,6 +5,7 @@ data/stream_in/*
 data/archive/*
 data/generated/*
 data/warehouse/*
+data/iot_feed/*
 !data/**/.gitkeep
 __pycache__/
 *.pyc
