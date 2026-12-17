@@ -1,0 +1,5 @@
+# never convert line endings in documents and images (Windows checkouts would corrupt them)
+*.pdf binary
+*.xlsx binary
+*.png binary
+*.bundle binary
