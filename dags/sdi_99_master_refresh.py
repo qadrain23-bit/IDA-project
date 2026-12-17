@@ -1,7 +1,9 @@
-"""MASTER DAG - one full refresh of both marts (SDI + IER), end to end.
+"""MASTER DAG - one full refresh of all three marts (SDI + IER + EET), end to end.
 
 generate data -> batch ingestion -> stream ingestion -> SDI transform
-  -> IER daily snapshot extraction -> IER transform -> query layer -> SDI BI publish -> IER BI publish
+  -> IER daily snapshot extraction -> IER transform
+  -> EET IoT micro-batch drain -> EET transform
+  -> query layer -> SDI BI publish -> IER BI publish -> EET BI publish
 
 Trigger it with {"refresh_id": 0} for the initial historical load, then
 {"refresh_id": 1} and {"refresh_id": 2} for the two refreshes (Jan and Feb 2026).
@@ -16,7 +18,8 @@ from sdi_common import DEFAULT_ARGS, START, TAGS
 STEPS = ["sdi_00_generate_data", "sdi_01_batch_ingestion", "sdi_02_stream_ingestion",
          "sdi_03_transform_mart",                       # builds the conformed dim_medicine the IER mart needs
          "ier_01_daily_snapshot", "ier_02_transform_mart",
-         "sdi_04_query_layer", "sdi_05_publish_bi", "ier_03_publish_bi"]
+         "eet_01_iot_microbatch", "eet_02_transform_mart",   # EET reuses the IER lots and shipment lines
+         "sdi_04_query_layer", "sdi_05_publish_bi", "ier_03_publish_bi", "eet_03_publish_bi"]
 
 
 @dag(dag_id="sdi_99_master_refresh", start_date=START, schedule=None, catchup=False,
