@@ -18,6 +18,8 @@ Method (short version, full reasoning is in docs/Data_Generation_Report.pdf):
               (net = gross - discount, closing = opening + received - ...).
   * Master  : the full 63-SKU master is re-sent with a few price changes, so
               the warehouse can show Slowly Changing Dimension (Type 2) history.
+  * IoT     : sensor logs are generated to match the new shipments and zones
+              (see gen_iot) and go to the EET micro-batch feed, not the landing folder.
   * Noise   : a small share of deliberately broken rows (price <= 0, missing
               MedicineID, impossible dates) is added so the validation step has
               something real to catch.
@@ -32,7 +34,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from .config import DATA_DIR, LANDING_DIR, SOURCE_DIR, SOURCES, STREAM_DIR
+from .config import DATA_DIR, IOT_FEED_DIR, LANDING_DIR, SOURCE_DIR, SOURCES, STREAM_DIR
 
 GENERATED_DIR = DATA_DIR / "generated"     # history of everything generated
 STATS_FILE = GENERATED_DIR / "generation_stats.json"
@@ -383,6 +385,127 @@ def gen_warehouse(target: date, refresh_id: int, rng, deliveries: pd.DataFrame, 
                 "malformed_injected": bad}
 
 
+SHOCK_LIMIT_G = 2.5              # source rule: a shipment reading with shock >= 2.5 g is a threshold breach
+
+
+def gen_iot(target: date, refresh_id: int, rng, deliveries: pd.DataFrame, master: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """IoT sensor logs for the new month that MATCH the rest of the generated data (Phase 3 / EET).
+
+    * Warehouse zones: every zone logger keeps reporting every 3 hours. Each new day copies one real day
+      of the same logger from the same calendar month of an earlier year (day blocks keep excursion
+      episodes intact, so the breach rate follows the source).
+    * Shipments: every new shipment of this refresh gets its own GPS/temperature logger, reading from
+      dispatch to delivery at the cadence of a real shipment with the same route and transport mode
+      (template), so in-transit telemetry can be traced to the new shipment lines and batches.
+      Earlier shipments dispatched in the target month that have no readings yet also get them: the
+      source IoT export stops on 31 Dec 2025, so the 30 source shipments dispatched in Jan 2026 have
+      their telemetry arrive with the January feed (every source shipment up to Dec 2025 has a logger).
+    * Limits on each reading come from the medicine master (strictest range of the medicines on board),
+      breach flags are recomputed from them.
+    """
+    hist = _history("iot")
+    hist = hist.dropna(subset=["SensorReadingID", "EventTimestampUTC"])
+    hist["ts"] = pd.to_datetime(hist["EventTimestampUTC"], utc=True, errors="coerce")
+    hist = hist.dropna(subset=["ts"])
+    hist = hist[pd.to_numeric(hist["TemperatureC"], errors="coerce").notna()]     # skip earlier malformed rows
+    cols = [c for c in _read(SOURCE_DIR / SOURCES["iot"][0]).columns]
+    med = master.set_index("MedicineID")
+    days = pd.date_range(pd.Timestamp(target, tz="UTC"), pd.Timestamp(target, tz="UTC") + pd.offsets.MonthEnd(0), freq="D")
+
+    # ---- warehouse zones: day-block bootstrap per logger
+    wz = hist[hist["AssetType"] == "WarehouseZone"].copy()
+    wz["day"] = wz["ts"].dt.normalize()
+    wz["mon"] = wz["ts"].dt.month
+    last_seq = wz.groupby("DeviceID")["EventSequenceNumber"].apply(lambda s: pd.to_numeric(s, errors="coerce").max()).to_dict()
+    zone_rows = []
+    for dev, g in wz.groupby("DeviceID"):
+        same_month = g[g["mon"] == target.month]
+        pool_days = sorted(same_month["day"].unique()) or sorted(g["day"].unique())
+        by_day = dict(tuple(same_month.groupby("day"))) if len(same_month) else dict(tuple(g.groupby("day")))
+        seq = int(last_seq.get(dev, 0))
+        for d in days:
+            src_day = pool_days[int(rng.integers(len(pool_days)))]
+            block = by_day[src_day].sort_values("ts").copy()
+            block["ts"] = d + (block["ts"] - src_day)
+            seq_vals = range(seq + 1, seq + 1 + len(block))
+            seq += len(block)
+            block["EventSequenceNumber"] = list(seq_vals)
+            zone_rows.append(block)
+    zones = pd.concat(zone_rows, ignore_index=True)
+
+    # ---- shipments: one logger per new shipment, template = real shipment with the same route and mode
+    sh_hist = hist[hist["AssetType"] == "Shipment"].copy()
+    dv_hist = _history("delivery").dropna(subset=["ShipmentID"]).drop_duplicates("ShipmentID")
+    sh_hist = sh_hist.merge(dv_hist[["ShipmentID", "OriginPlantID", "DestinationWarehouseID", "TransportMode",
+                                     "ColdChainRequiredFlag"]], on="ShipmentID", how="inner")
+    templates = {sid: g.sort_values("ts") for sid, g in sh_hist.groupby("ShipmentID")}
+    tmeta = sh_hist.drop_duplicates("ShipmentID").set_index("ShipmentID")
+    dv = deliveries.dropna(subset=["ShipmentID", "MedicineID"]).copy()
+    # + earlier shipments dispatched in this month whose telemetry has not arrived yet
+    seen = set(hist.loc[hist["AssetType"] == "Shipment", "ShipmentID"].dropna())
+    month = pd.to_datetime(dv_hist["DispatchDate"], errors="coerce").dt.to_period("M") == pd.Period(target, "M")
+    old_lines = _history("delivery").dropna(subset=["ShipmentID", "MedicineID"])
+    late = old_lines[old_lines["ShipmentID"].isin(dv_hist.loc[month, "ShipmentID"]) & ~old_lines["ShipmentID"].isin(seen)
+                     & ~old_lines["ShipmentID"].isin(dv["ShipmentID"])]
+    dv = pd.concat([dv, late], ignore_index=True)
+    ship_meta = dv.groupby("ShipmentID").agg(
+        origin=("OriginPlantID", "first"), dest=("DestinationWarehouseID", "first"), mode=("TransportMode", "first"),
+        cold=("ColdChainRequiredFlag", "max"), sscc=("SSCC18", "first"), dispatch=("DispatchDate", "first"),
+        delivered=("ActualDeliveryDate", "first"),
+        min_t=("MedicineID", lambda m: med.loc[m.dropna(), "StorageMinTempC"].astype(float).max()),
+        max_t=("MedicineID", lambda m: med.loc[m.dropna(), "StorageMaxTempC"].astype(float).min()),
+        max_h=("MedicineID", lambda m: med.loc[m.dropna(), "MaxHumidityPct"].astype(float).min()))
+    next_dev = _next_ids(hist.loc[hist["AssetType"] == "Shipment", "DeviceID"], len(ship_meta))
+    ship_rows = []
+    for k, (sid, s) in enumerate(ship_meta.iterrows()):
+        same_kind = tmeta["ColdChainRequiredFlag"] == s["cold"]           # never put an ambient profile on a cold load
+        cand = tmeta[same_kind & (tmeta["OriginPlantID"] == s["origin"]) & (tmeta["DestinationWarehouseID"] == s["dest"])
+                     & (tmeta["TransportMode"] == s["mode"])]
+        if cand.empty:
+            cand = tmeta[same_kind & (tmeta["TransportMode"] == s["mode"])]
+        if cand.empty:
+            cand = tmeta[same_kind]
+        tpl = templates[cand.index[int(rng.integers(len(cand)))]]
+        start = pd.Timestamp(s["dispatch"], tz="UTC")
+        end = pd.Timestamp(s["delivered"], tz="UTC")
+        step = tpl["ts"].diff().median()
+        step = step if pd.notna(step) and step > pd.Timedelta(0) else pd.Timedelta(hours=1)
+        stamps = pd.date_range(start, max(end, start), freq=step)
+        block = tpl.iloc[np.arange(len(stamps)) % len(tpl)].copy()
+        block["ts"] = stamps
+        block["DeviceID"] = next_dev[k]
+        block["ShipmentID"] = sid
+        block["SSCC18"] = s["sscc"]
+        block["EventSequenceNumber"] = range(1, len(block) + 1)
+        block["StorageMinTempC"], block["StorageMaxTempC"], block["MaxHumidityPct"] = s["min_t"], s["max_t"], s["max_h"]
+        ship_rows.append(block)
+    ships = pd.concat(ship_rows, ignore_index=True) if ship_rows else zones.iloc[0:0]
+
+    df = pd.concat([zones, ships], ignore_index=True).sort_values(["ts", "DeviceID"]).reset_index(drop=True)
+    lat = pd.to_numeric(df["DataLatencySeconds"], errors="coerce").fillna(0)
+    df["EventTimestampUTC"] = df["ts"].dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    df["IngestionTimestampUTC"] = (df["ts"] + pd.to_timedelta(lat, unit="s")).dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    # breach flags follow the (medicine-based) limits on the row
+    t, h = pd.to_numeric(df["TemperatureC"], errors="coerce"), pd.to_numeric(df["RelativeHumidityPct"], errors="coerce")
+    lo, hi = pd.to_numeric(df["StorageMinTempC"], errors="coerce"), pd.to_numeric(df["StorageMaxTempC"], errors="coerce")
+    hmax = pd.to_numeric(df["MaxHumidityPct"], errors="coerce")
+    shock = pd.to_numeric(df["ShockG"], errors="coerce")
+    tb, hb = (t < lo) | (t > hi), h > hmax
+    sb = (df["AssetType"] == "Shipment") & (shock >= SHOCK_LIMIT_G)
+    df["TemperatureBreachFlag"] = np.where(tb, "Y", "N")
+    df["HumidityBreachFlag"] = np.where(hb, "Y", "N")
+    df["ThresholdBreachFlag"] = np.where(tb | hb | sb, "Y", "N")
+    df["AlertSeverity"] = np.where(~(tb | hb | sb), "Normal", df["AlertSeverity"].replace("Normal", "Warning"))
+    for c in ("StorageMinTempC", "StorageMaxTempC", "MaxHumidityPct"):
+        df[c] = pd.to_numeric(df[c], errors="coerce").map(lambda v: f"{v:g}" if pd.notna(v) else np.nan)
+    df["SensorReadingID"] = _next_ids(hist["SensorReadingID"], len(df))
+    df = df[cols]
+    df, bad = _inject_bad_rows(df, OTHER_BAD_ROW_SHARE, rng, [("SensorReadingID", np.nan), ("TemperatureC", "ERR")])
+    return df, {"rows": len(df), "zone_readings": len(zones), "shipment_readings": len(ships),
+                "shipments_with_logger": len(ship_rows), "earlier_shipments_backfilled": int(late["ShipmentID"].nunique()),
+                "breach_readings": int((tb | hb | sb).sum()), "malformed_injected": bad}
+
+
 # --------------------------------------------------------------------------- driver
 def next_target_month() -> date:
     sales = _history("sales")
@@ -405,16 +528,17 @@ def generate(refresh_id: int, target: date | None = None, seed: int | None = Non
     outputs["manufacturing"] = gen_generic("manufacturing", target, refresh_id, rng)
     outputs["delivery"] = gen_delivery(target, refresh_id, rng, outputs["manufacturing"][0], master)
     outputs["warehouse"] = gen_warehouse(target, refresh_id, rng, outputs["delivery"][0], master)
-    outputs["iot"] = gen_generic("iot", target, refresh_id, rng)
+    outputs["iot"] = gen_iot(target, refresh_id, rng, outputs["delivery"][0], master)
 
+    # sales are POS events -> replayed through the streaming API; IoT sensor logs -> the EET micro-batch
+    # feed (drained every few minutes); everything else is a batch file for the landing folder
+    routes = {"sales": (STREAM_DIR, "stream"), "iot": (IOT_FEED_DIR, "micro-batch")}
     for key, (df, info) in outputs.items():
         fname = SOURCES[key][0][:-4] + tag + ".csv"
         df.to_csv(GENERATED_DIR / fname, index=False)
-        # sales are POS events -> replayed through the streaming path; everything else is a batch file
-        dest = STREAM_DIR if key == "sales" else LANDING_DIR
+        dest, path = routes.get(key, (LANDING_DIR, "batch"))
         df.to_csv(dest / fname, index=False)
-        stats["files"][key] = {"file": fname, "rows": len(df), "columns": df.shape[1],
-                               "path": "stream" if key == "sales" else "batch", **info}
+        stats["files"][key] = {"file": fname, "rows": len(df), "columns": df.shape[1], "path": path, **info}
 
     all_stats = json.loads(STATS_FILE.read_text()) if STATS_FILE.exists() else []
     all_stats = [s for s in all_stats if s["refresh_id"] != refresh_id] + [stats]
