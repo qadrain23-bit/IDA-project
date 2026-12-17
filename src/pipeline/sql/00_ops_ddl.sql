@@ -136,3 +136,92 @@ CREATE TABLE IF NOT EXISTS ops.ier_dq_check (
     passed        BOOLEAN NOT NULL,
     details       TEXT
 );
+
+-- ---------------------------------------------------------------------
+-- Phase 3 (EET): IoT micro-batch feed, excursion alerts, data quality
+-- ---------------------------------------------------------------------
+-- one row per sensor-log file in data/iot_feed; rows_done is the resume point,
+-- so a micro-batch run that stops half way continues where it left off
+CREATE TABLE IF NOT EXISTS ops.eet_feed_file (
+    file_name     TEXT PRIMARY KEY,
+    refresh_id    INT,
+    rows_total    BIGINT,
+    rows_done     BIGINT NOT NULL DEFAULT 0,
+    batches_done  INT NOT NULL DEFAULT 0,
+    status        TEXT NOT NULL,              -- OPEN / DONE
+    first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at   TIMESTAMPTZ
+);
+
+-- one row per micro-batch (= one window of sensor event time)
+CREATE TABLE IF NOT EXISTS ops.eet_microbatch_log (
+    batch_id              BIGINT PRIMARY KEY,          -- = load_id of the rows in staging.stg_iot
+    refresh_id            INT,
+    run_mode              TEXT,                        -- refresh (drain all) / scheduled (every 5 min)
+    file_name             TEXT,
+    event_from            TIMESTAMPTZ,
+    event_to              TIMESTAMPTZ,
+    readings_read         INT,
+    readings_loaded       INT,
+    readings_rejected     INT,
+    breach_readings       INT,                         -- outside the MEDICINE limits
+    critical_alerts       INT,
+    late_arrivals         INT,
+    avg_gateway_latency_s NUMERIC(12,2),               -- device -> gateway (DataLatencySeconds)
+    max_gateway_latency_s NUMERIC(12,2),
+    started_at            TIMESTAMPTZ NOT NULL,
+    ended_at              TIMESTAMPTZ,
+    duration_s            NUMERIC(12,3),               -- read + validate + range check + load
+    throughput_rps        NUMERIC(12,1),               -- readings loaded per second
+    status                TEXT NOT NULL,               -- RUNNING / SUCCESS / FAILED
+    error_message         TEXT
+);
+
+-- excursion alerts raised by the micro-batch range check
+CREATE TABLE IF NOT EXISTS ops.eet_alert (
+    alert_id          BIGSERIAL PRIMARY KEY,
+    batch_id          BIGINT,
+    sensor_reading_id TEXT,
+    event_ts          TIMESTAMPTZ,
+    asset_type        TEXT,                -- WarehouseZone / Shipment
+    device_id         TEXT,
+    location_id       TEXT,                -- storage zone or shipment
+    breach_type       TEXT,                -- Temperature / Humidity / Shock (comma separated)
+    temperature_c     NUMERIC(8,2),
+    humidity_pct      NUMERIC(8,2),
+    shock_g           NUMERIC(8,3),
+    limit_min_c       NUMERIC(8,2),
+    limit_max_c       NUMERIC(8,2),
+    limit_max_humidity NUMERIC(8,2),
+    limit_source      TEXT,                -- medicine master / device setting
+    deviation_c       NUMERIC(8,2),        -- degrees outside the allowed range
+    severity          TEXT,                -- Warning / Critical
+    raised_at         TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS ix_eet_alert_event ON ops.eet_alert (event_ts);
+
+CREATE TABLE IF NOT EXISTS ops.eet_dq_check (
+    refresh_id    INT,
+    checked_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    check_name    TEXT NOT NULL,
+    rows_checked  BIGINT,
+    rows_failed   BIGINT,
+    passed        BOOLEAN NOT NULL,
+    details       TEXT
+);
+
+-- new stg_iot rows copied to bronze parquet (one folder per event date) before the EET transform
+CREATE TABLE IF NOT EXISTS ops.eet_extract_log (
+    extract_id      BIGINT PRIMARY KEY,
+    refresh_id      INT,
+    from_load_id    BIGINT,
+    to_load_id      BIGINT,
+    rows_extracted  BIGINT,
+    event_from      DATE,
+    event_to        DATE,
+    partitions      INT,
+    extracted_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    duration_s      NUMERIC(12,3),
+    status          TEXT NOT NULL,            -- PENDING / LOADED
+    loaded_at       TIMESTAMPTZ
+);
